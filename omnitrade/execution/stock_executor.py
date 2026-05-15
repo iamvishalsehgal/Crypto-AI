@@ -300,5 +300,5 @@ class StockExecutor:
             balance=usd,
             equity=equity,
             open_positions=positions,
-            daily_pnl=0.0,
+            daily_pnl=getattr(self.risk_manager, "_daily_pnl", 0.0),
         )

@@ -237,12 +237,17 @@ class AutoRetrainer:
                 features = features.dropna()
 
                 labels = self._generate_labels(features)
-                split = int(len(features) * 0.6)
-                train_data, train_labels = features.iloc[:split], labels.iloc[:split]
+                n = len(features)
+                split_train = int(n * 0.6)
+                split_val = int(n * 0.8)
+                train_data = features.iloc[:split_train]
+                train_labels = labels.iloc[:split_train]
+                val_data = features.iloc[split_train:split_val]
+                val_labels = labels.iloc[split_train:split_val]
 
                 stock_models._trained = False
                 stock_models.create_all()
-                metrics = stock_models.train_all(train_data, train_labels)
+                metrics = stock_models.train_all(train_data, train_labels, val_data, val_labels)
 
                 # Persist trained models
                 if "xgboost" in stock_models._models:
@@ -349,20 +354,26 @@ class AutoRetrainer:
     # Label generation
     # ------------------------------------------------------------------
 
-    @staticmethod
     def _generate_labels(
+        self,
         features: pd.DataFrame,
         forward_days: int = 7,
-        threshold: float = 0.005,
+        threshold: Optional[float] = None,
     ) -> pd.Series:
-        """Generate BUY(1)/SELL(-1)/HOLD(0) labels from forward returns."""
+        """Generate BUY(1)/SELL(-1)/HOLD(0) labels from forward returns.
+
+        Threshold defaults to ``settings.trading.label_threshold`` (2%),
+        aligned with the take-profit target to filter out noise that
+        would be consumed by fees + slippage.
+        """
+        thresh = threshold if threshold is not None else self._settings.trading.label_threshold
         close = features["close"].values
         labels = np.zeros(len(close), dtype=int)
         for i in range(len(close) - forward_days):
             fwd_return = (close[i + forward_days] - close[i]) / close[i]
-            if fwd_return > threshold:
+            if fwd_return > thresh:
                 labels[i] = 1
-            elif fwd_return < -threshold:
+            elif fwd_return < -thresh:
                 labels[i] = -1
         return pd.Series(labels, index=features.index)
 

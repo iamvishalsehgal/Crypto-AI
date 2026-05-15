@@ -71,6 +71,12 @@ class TradingSettings(BaseSettings):
         default=0.05, description="Maximum allowed daily drawdown fraction"
     )
     max_open_trades: int = Field(default=3, description="Maximum concurrent open trades")
+    label_threshold: float = Field(
+        default=0.02,
+        description="Minimum forward return (absolute) to label BUY/SELL. "
+                    "Must exceed round-trip costs (fees+slippage ~0.3%). "
+                    "Aligns with take_profit target — set to 0.5× take_profit minimum.",
+    )
 
 
 class SafetySettings(BaseSettings):

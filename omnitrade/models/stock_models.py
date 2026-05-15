@@ -8,7 +8,7 @@ pure factory + trainer, not a voting engine.
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import numpy as np
 import pandas as pd
@@ -72,12 +72,17 @@ class StockModelFactory:
         self,
         features: pd.DataFrame,
         labels: pd.Series,
+        val_features: Optional[pd.DataFrame] = None,
+        val_labels: Optional[pd.Series] = None,
     ) -> Dict[str, Any]:
         """Train all registered models on stock data.
 
         Args:
             features: Feature matrix (N rows x M columns).
             labels: Labels with values in {-1, 0, 1} (SELL, HOLD, BUY).
+            val_features: Optional pre-split validation features.
+                When omitted, an internal 80/20 split is performed.
+            val_labels: Optional pre-split validation labels.
 
         Returns:
             Dict mapping model name to training metrics.
@@ -85,12 +90,16 @@ class StockModelFactory:
         metrics: Dict[str, Any] = {}
         valid_models = 0
 
-        n = len(features)
-        split_idx = int(n * 0.80)
-        X_train = features.iloc[:split_idx]
-        y_train = labels.iloc[:split_idx] if hasattr(labels, "iloc") else labels[:split_idx]
-        X_val = features.iloc[split_idx:]
-        y_val = labels.iloc[split_idx:] if hasattr(labels, "iloc") else labels[split_idx:]
+        if val_features is not None and val_labels is not None:
+            X_train, y_train = features, labels
+            X_val, y_val = val_features, val_labels
+        else:
+            n = len(features)
+            split_idx = int(n * 0.80)
+            X_train = features.iloc[:split_idx]
+            y_train = labels.iloc[:split_idx] if hasattr(labels, "iloc") else labels[:split_idx]
+            X_val = features.iloc[split_idx:]
+            y_val = labels.iloc[split_idx:] if hasattr(labels, "iloc") else labels[split_idx:]
 
         if "xgboost" in self._models:
             try:

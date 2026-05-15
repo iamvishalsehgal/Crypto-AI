@@ -196,7 +196,16 @@ class RiskManager:
             period_return: Return for the period (e.g. daily or per-cycle).
         """
         self._return_history.append(period_return)
+        self._daily_pnl += period_return * (self._daily_start_equity or 1.0)
         self._update_adaptive_multiplier()
+
+    def update_daily_pnl(self, trade_pnl: float) -> None:
+        """Accumulate daily P&L from a closed or mark-to-market trade.
+
+        Called by executors when a position is closed or revalued.
+        """
+        self._daily_pnl += trade_pnl
+        logger.debug("Daily PnL updated: %+.2f (total: %+.2f)", trade_pnl, self._daily_pnl)
 
     def _update_adaptive_multiplier(self) -> float:
         """Compute rolling Sharpe and map to a position size multiplier.
