@@ -29,9 +29,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-# ── Project path ─────────────────────────────────────────────────────
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
+# Allow running as script without `pip install -e .`
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(_PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PROJECT_ROOT))
 
 from omnitrade.config.settings import settings
 from omnitrade.utils.logger import get_logger
@@ -41,7 +42,7 @@ from omnitrade.backtesting.engine import BacktestEngine
 
 logger = get_logger("omnitrade.benchmark_runner")
 
-REPORTS_DIR = PROJECT_ROOT / "reports"
+REPORTS_DIR = _PROJECT_ROOT / "reports"
 RESULTS_DIR = REPORTS_DIR / "benchmarks"
 TRADE_LOG_DIR = REPORTS_DIR / "trade_logs"
 BASELINE_PATH = REPORTS_DIR / "benchmark_baseline.json"
@@ -344,8 +345,8 @@ def run_paper_trades() -> Dict[str, Any]:
         "max_drawdown_pct": round(avg_drawdown * 100, 2),
         "profit_factor": round(profit_factor, 4),
         "per_symbol": all_symbol_results,
-        "trade_log_file": str(trade_log_path.relative_to(PROJECT_ROOT)),
-        "summary_file": str(summary_path.relative_to(PROJECT_ROOT)),
+        "trade_log_file": str(trade_log_path.relative_to(_PROJECT_ROOT)),
+        "summary_file": str(summary_path.relative_to(_PROJECT_ROOT)),
     }
 
 
@@ -420,7 +421,7 @@ def is_better_than_baseline(new: Dict, old: Dict) -> tuple[bool, list[str]]:
 def git_run(*args: str) -> str:
     result = subprocess.run(
         ["git", *args],
-        capture_output=True, text=True, cwd=PROJECT_ROOT, timeout=30,
+        capture_output=True, text=True, cwd=_PROJECT_ROOT, timeout=30,
     )
     return result.stdout.strip()
 

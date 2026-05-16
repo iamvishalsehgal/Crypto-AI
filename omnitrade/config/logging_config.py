@@ -21,11 +21,27 @@ _MAX_BYTES = 10 * 1024 * 1024  # 10 MB
 _BACKUP_COUNT = 5
 
 
+class StructuredFormatter(logging.Formatter):
+    """Formatter that passes through structured records as-is (JSON).
+
+    Detects records with ``extra={"structured": True}``.  Structured records
+    output the message directly (the already-serialised JSON string) without
+    any prefix wrapping.  All other records are formatted using the configured
+    ``fmt`` / ``datefmt`` just like the standard :class:`logging.Formatter`.
+    """
+
+    def format(self, record: logging.LogRecord) -> str:
+        if getattr(record, "structured", False):
+            return record.getMessage()
+        return super().format(record)
+
+
 def setup_logging(
     name: str = "omnitrade",
     console_level: int = logging.INFO,
     file_level: int = logging.DEBUG,
     log_dir: str | None = None,
+    structured: bool = False,
 ) -> logging.Logger:
     """
     Configure and return a logger with console and rotating-file handlers.
@@ -51,12 +67,19 @@ def setup_logging(
 
     logger.setLevel(logging.DEBUG)  # Let handlers decide what to emit.
 
-    formatter = logging.Formatter(_LOG_FORMAT, datefmt=_DATE_FORMAT)
+    if structured:
+        formatter = StructuredFormatter(_LOG_FORMAT, datefmt=_DATE_FORMAT)
+        console_formatter = StructuredFormatter(
+            "%(asctime)s | %(levelname)-8s | %(message)s", datefmt=_DATE_FORMAT,
+        )
+    else:
+        formatter = logging.Formatter(_LOG_FORMAT, datefmt=_DATE_FORMAT)
+        console_formatter = formatter
 
     # --- Console handler ---
     console_handler = logging.StreamHandler()
     console_handler.setLevel(console_level)
-    console_handler.setFormatter(formatter)
+    console_handler.setFormatter(console_formatter)
     logger.addHandler(console_handler)
 
     # --- Rotating file handler ---

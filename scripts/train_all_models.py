@@ -22,17 +22,18 @@ from typing import Any, Dict, Optional, Tuple
 import numpy as np
 import pandas as pd
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(_PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PROJECT_ROOT))
 
 from omnitrade.config.settings import settings
 from omnitrade.utils.logger import get_logger
 
 logger = get_logger("train_all_models")
 
-MODELS_DIR = PROJECT_ROOT / "models" / "saved"
-ENSEMBLE_CONFIG_PATH = PROJECT_ROOT / "config" / "ensemble_weights.json"
-METADATA_PATH = PROJECT_ROOT / "output" / "model_metadata.json"
+MODELS_DIR = _PROJECT_ROOT / "models" / "saved"
+ENSEMBLE_CONFIG_PATH = _PROJECT_ROOT / "config" / "ensemble_weights.json"
+METADATA_PATH = _PROJECT_ROOT / "output" / "model_metadata.json"
 
 
 def collect_crypto_data(symbols: list[str]) -> Dict[str, pd.DataFrame]:

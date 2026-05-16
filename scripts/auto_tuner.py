@@ -36,9 +36,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-# ── Project path ─────────────────────────────────────────────────────
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
+# Allow running as script without `pip install -e .`
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(_PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PROJECT_ROOT))
 
 from omnitrade.config.settings import settings
 from omnitrade.utils.logger import get_logger
@@ -48,8 +49,8 @@ from omnitrade.backtesting.engine import BacktestEngine
 
 logger = get_logger("omnitrade.auto_tuner")
 
-SIGNAL_CONFIG_PATH = PROJECT_ROOT / "config" / "signal_config.json"
-TUNING_LOG_DIR = PROJECT_ROOT / "reports" / "tuning"
+SIGNAL_CONFIG_PATH = _PROJECT_ROOT / "config" / "signal_config.json"
+TUNING_LOG_DIR = _PROJECT_ROOT / "reports" / "tuning"
 
 STARTING_BALANCE = 10_000.0
 

@@ -52,6 +52,7 @@ class BacktestResult:
     calmar_ratio: float
     trade_history: List[Trade] = field(default_factory=list)
     equity_curve: pd.Series = field(default_factory=lambda: pd.Series(dtype=float))
+    monte_carlo: Optional[Dict] = None
 
 
 # ---------------------------------------------------------------------------
@@ -174,6 +175,129 @@ class BacktestEngine:
             result.total_return * 100,
             result.sharpe_ratio,
             result.max_drawdown * 100,
+        )
+        return result
+
+    def run_monte_carlo(
+        self,
+        strategy_func: Callable[[pd.DataFrame, int], Optional[Dict]],
+        data: pd.DataFrame,
+        n_simulations: int = 1000,
+        noise_std: float = 0.01,
+    ) -> BacktestResult:
+        """Run Monte Carlo simulations to estimate PnL distributions.
+
+        Creates synthetic price paths by adding Gaussian noise to historical
+        close prices, re-runs the strategy on each path, and aggregates
+        the distribution of outcomes.
+
+        Parameters
+        ----------
+        strategy_func:
+            Same callable as :meth:`run`.
+        data:
+            Same DataFrame as :meth:`run`.
+        n_simulations:
+            Number of synthetic price paths to simulate (default 1000).
+        noise_std:
+            Standard deviation of multiplicative Gaussian noise applied to
+            close prices on each bar (default 0.01 = 1 %).
+
+        Returns
+        -------
+        BacktestResult
+            Result whose ``monte_carlo`` field contains the simulation
+            aggregate dict.  Primary metric fields hold the mean values
+            across simulations.
+        """
+        if data.empty:
+            logger.warning("Empty data provided to Monte Carlo; returning zero result")
+            return self._empty_result()
+
+        # Normalise index to datetime
+        data_copy = data.copy()
+        if "timestamp" in data_copy.columns and not isinstance(data_copy.index, pd.DatetimeIndex):
+            data_copy = data_copy.set_index("timestamp")
+
+        close_raw = data_copy["close"].values.astype(float)
+        sim_returns: List[float] = []
+        sim_sharpes: List[float] = []
+
+        for _ in range(n_simulations):
+            # Multiplicative Gaussian noise creates a synthetic price path
+            noise = np.random.normal(0.0, noise_std, size=len(close_raw))
+            sim_data = data_copy.copy()
+            sim_data["close"] = close_raw * (1.0 + noise)
+
+            self._reset()
+
+            equity_values: List[float] = []
+
+            for i in range(len(sim_data)):
+                price = float(sim_data["close"].iloc[i])
+                timestamp = sim_data.index[i]
+
+                try:
+                    signal = strategy_func(sim_data, i)
+                except Exception:
+                    signal = None
+
+                if signal is not None:
+                    self._execute_trade(signal, price, timestamp)
+
+                # Mark-to-market
+                mtm = self._balance
+                if self._position != 0.0:
+                    unrealised = self._position * (price - self._entry_price)
+                    mtm += unrealised
+                equity_values.append(mtm)
+
+            equity_curve = pd.Series(equity_values, index=sim_data.index, name="equity")
+            metrics = self._calculate_metrics(self._trades, equity_curve)
+
+            sim_returns.append(metrics["total_return"])
+            sim_sharpes.append(metrics["sharpe_ratio"])
+
+        # Compute Monte Carlo aggregates
+        returns_arr = np.array(sim_returns)
+        prob_profit = float(np.mean(returns_arr > 0.0))
+        expected_return = float(np.mean(returns_arr))
+        return_std = float(np.std(returns_arr, ddof=1))
+
+        var_95 = float(np.percentile(returns_arr, 5))
+        tail = returns_arr[returns_arr <= var_95]
+        cvar_95 = float(tail.mean()) if len(tail) > 0 else var_95
+
+        monte_carlo: Dict = {
+            "prob_profit": prob_profit,
+            "var_95": var_95,
+            "cvar_95": cvar_95,
+            "expected_return": expected_return,
+            "return_std": return_std,
+            "sim_returns": sim_returns,
+            "sim_sharpes": sim_sharpes,
+        }
+
+        result = BacktestResult(
+            total_return=expected_return,
+            sharpe_ratio=float(np.mean(sim_sharpes)),
+            max_drawdown=0.0,
+            win_rate=0.0,
+            total_trades=0,
+            avg_trade_return=0.0,
+            profit_factor=0.0,
+            calmar_ratio=0.0,
+            monte_carlo=monte_carlo,
+        )
+
+        logger.info(
+            "Monte Carlo complete: %d sims, P(profit)=%.2f%%, VaR(95)=%.2f%%, "
+            "CVaR(95)=%.2f%%, E[return]=%.2f%%",
+            n_simulations,
+            prob_profit * 100,
+            var_95 * 100,
+            cvar_95 * 100,
+            expected_return * 100,
         )
         return result
 

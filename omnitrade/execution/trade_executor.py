@@ -85,6 +85,26 @@ class TradeExecutor:
             return 0.0
 
     # ------------------------------------------------------------------
+    # Price helpers
+    # ------------------------------------------------------------------
+
+    def fetch_ticker(self, symbol: str) -> dict:
+        """Fetch live ticker data from the exchange.
+
+        Args:
+            symbol: Trading pair (e.g. ``"BTC/USDT"``).
+
+        Returns:
+            ccxt ticker dict with keys ``bid``, ``ask``, ``last``, etc.
+            Returns an empty dict on failure.
+        """
+        try:
+            return self._exchange.fetch_ticker(symbol)
+        except Exception as exc:
+            logger.warning("Failed to fetch ticker for %s: %s", symbol, exc)
+            return {}
+
+    # ------------------------------------------------------------------
     # Order execution
     # ------------------------------------------------------------------
 

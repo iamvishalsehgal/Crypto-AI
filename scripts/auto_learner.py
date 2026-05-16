@@ -42,18 +42,19 @@ from typing import Any, Dict, Optional, Tuple
 import numpy as np
 import pandas as pd
 
-# ── Project path ─────────────────────────────────────────────────────
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
+# Allow running as script without `pip install -e .`
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(_PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PROJECT_ROOT))
 
 from omnitrade.config.settings import settings
 from omnitrade.utils.logger import get_logger
 
 logger = get_logger("omnitrade.auto_learner")
 
-MODELS_DIR = PROJECT_ROOT / "models" / "saved"
-ENSEMBLE_CONFIG_PATH = PROJECT_ROOT / "config" / "ensemble_weights.json"
-LEARNING_LOG_DIR = PROJECT_ROOT / "reports" / "learning"
+MODELS_DIR = _PROJECT_ROOT / "models" / "saved"
+ENSEMBLE_CONFIG_PATH = _PROJECT_ROOT / "config" / "ensemble_weights.json"
+LEARNING_LOG_DIR = _PROJECT_ROOT / "reports" / "learning"
 STARTING_BALANCE = 10_000.0
 
 

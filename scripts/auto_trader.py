@@ -38,12 +38,10 @@ from typing import Any, Dict, List, Optional
 
 import pandas as pd
 
-# ── Project path ─────────────────────────────────────────────────────
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
-os.chdir(PROJECT_ROOT)  # FRAGILE: global chdir affects all threads and imported
-                         # modules that rely on relative paths. Prefer passing
-                         # PROJECT_ROOT explicitly to functions that need it.
+# Allow running as script without `pip install -e .`
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(_PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PROJECT_ROOT))
 
 from omnitrade.config.settings import settings
 from omnitrade.config.asset_types import AssetType, UnifiedSignal
@@ -62,10 +60,10 @@ from omnitrade.utils.pnl_tracker import PnLTracker, Trade
 logger = get_logger("omnitrade.auto_trader")
 
 # ── Directories ──────────────────────────────────────────────────────
-REPORTS_DIR = PROJECT_ROOT / "reports"
-TRADES_DIR = PROJECT_ROOT / "reports" / "trades"
-LOGS_DIR = PROJECT_ROOT / "reports" / "logs"
-MODEL_META_PATH = PROJECT_ROOT / "reports" / "model_metadata.json"
+REPORTS_DIR = _PROJECT_ROOT / "reports"
+TRADES_DIR = _PROJECT_ROOT / "reports" / "trades"
+LOGS_DIR = _PROJECT_ROOT / "reports" / "logs"
+MODEL_META_PATH = _PROJECT_ROOT / "reports" / "model_metadata.json"
 
 # Retraining intervals (in days)
 RETRAIN_INTERVALS = {
@@ -151,7 +149,7 @@ def retry(max_attempts: int = 3, delay: float = 2.0, backoff: float = 2.0):
 def git_run(*args: str) -> str:
     result = subprocess.run(
         ["git", *args],
-        capture_output=True, text=True, cwd=PROJECT_ROOT, timeout=30,
+        capture_output=True, text=True, cwd=_PROJECT_ROOT, timeout=30,
     )
     return result.stdout.strip()
 
@@ -178,7 +176,7 @@ def auto_commit_and_push() -> bool:
         git_run("commit", "-m", msg)
         push = subprocess.run(
             ["git", "push", "origin", "master"],
-            capture_output=True, text=True, cwd=PROJECT_ROOT, timeout=60,
+            capture_output=True, text=True, cwd=_PROJECT_ROOT, timeout=60,
         )
         if push.returncode == 0:
             logger.info("Pushed report update to GitHub")
@@ -829,7 +827,7 @@ class AutoTrader:
         Returns:
             Dict with total_gb, used_gb, free_gb, free_pct, is_critical.
         """
-        target = str(path or PROJECT_ROOT)
+        target = str(path or _PROJECT_ROOT)
         try:
             usage = shutil.disk_usage(target)
             total_gb = usage.total / (1024 ** 3)
@@ -1310,6 +1308,15 @@ def main() -> None:
 
     ensure_dirs()
     setup_log_rotation()
+
+    # Start daemon health-check server for Docker/orchestration probes
+    try:
+        from omnitrade.health import start_health_server
+        start_health_server()
+        logger.info("Health server started on port 8000")
+    except Exception as exc:
+        logger.warning("Health server failed to start: %s", exc)
+
     symbols = args.symbols or settings.exchange.supported_symbols
     tickers = args.tickers or settings.stock.supported_tickers
     asset_types = args.asset_types or settings.asset.enabled_assets

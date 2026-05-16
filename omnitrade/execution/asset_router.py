@@ -8,13 +8,155 @@ executors. Missing API keys → graceful degradation to paper-only for that lane
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+import math
+from typing import Any, Dict, List, Optional, Tuple
 
 from omnitrade.config.settings import Settings, settings as _default_settings
 from omnitrade.config.asset_types import AssetType, UnifiedSignal
 from omnitrade.utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+# ---------------------------------------------------------------------------
+# Cross-lane portfolio capital allocation
+# ---------------------------------------------------------------------------
+
+
+class PortfolioAllocator:
+    """Manages capital allocation across trading lanes.
+
+    Args:
+        total_capital: Total portfolio USD value.
+        fractions: Per-lane allocation fractions (default 40/40/10/10).
+            Keys are :class:`AssetType` members; ``"reserve"`` is a special
+            string key for unallocated cash.
+    """
+
+    DEFAULT_FRACTIONS: Dict[str, float] = {
+        AssetType.CRYPTO.value: 0.40,
+        AssetType.STOCK.value: 0.40,
+        AssetType.BET.value: 0.10,
+        "reserve": 0.10,
+    }
+
+    DRIFT_THRESHOLD: float = 0.05
+
+    def __init__(
+        self,
+        total_capital: float,
+        fractions: Optional[Dict[str, float]] = None,
+    ) -> None:
+        if total_capital <= 0:
+            raise ValueError(f"total_capital must be positive, got {total_capital}")
+        self._total_capital = total_capital
+        self._fractions = dict(self.DEFAULT_FRACTIONS)
+        if fractions is not None:
+            self._validate_fractions(fractions)
+            self._fractions.update(fractions)
+        if abs(sum(self._fractions.values()) - 1.0) > 0.001:
+            raise ValueError(
+                f"Allocation fractions must sum to ~1.0, got {sum(self._fractions.values())}"
+            )
+
+    @staticmethod
+    def _validate_fractions(fractions: Dict[str, float]) -> None:
+        bad = [k for k, v in fractions.items() if v < 0.0 or v > 1.0]
+        if bad:
+            raise ValueError(
+                f"Fraction values must be in [0, 1]; out-of-range keys: {bad}"
+            )
+
+    def allocate(self) -> Dict[str, float]:
+        """Return per-lane USD allocations (reserve included)."""
+        return {
+            key: round(self._total_capital * frac, 2)
+            for key, frac in self._fractions.items()
+        }
+
+    def allocate_by_type(self) -> Dict[AssetType, float]:
+        """Return per-:class:`AssetType` USD allocations (excludes reserve)."""
+        return {
+            at: round(self._total_capital * self._fractions[at.value], 2)
+            for at in (AssetType.CRYPTO, AssetType.STOCK, AssetType.BET)
+            if self._fractions.get(at.value, 0) > 0
+        }
+
+    def rebalance(
+        self,
+        current_equity: Dict[AssetType, float],
+    ) -> Dict[AssetType, str]:
+        """Compare current lane equity to target; return actions.
+
+        *   ``"buy"``  — lane is more than drift threshold below target
+        *   ``"sell"`` — lane is more than drift threshold above target
+        *   ``"hold"`` — within threshold
+
+        Args:
+            current_equity: Current USD value per :class:`AssetType`.
+
+        Returns:
+            Action label per enabled lane.
+        """
+        target = self.allocate_by_type()
+        total_current = sum(current_equity.values())
+
+        actions: Dict[AssetType, str] = {}
+        for at, target_amount in target.items():
+            actual = current_equity.get(at, 0.0)
+            if total_current > 0:
+                actual_frac = actual / total_current
+                target_frac = target_amount / self._total_capital
+                drift = actual_frac - target_frac
+            else:
+                drift = 0.0
+
+            if drift > self.DRIFT_THRESHOLD:
+                actions[at] = "sell"
+            elif drift < -self.DRIFT_THRESHOLD:
+                actions[at] = "buy"
+            else:
+                actions[at] = "hold"
+
+        return actions
+
+    @staticmethod
+    def risk_parity(
+        volatilities: Dict[AssetType, float],
+        total_capital: float,
+        reserve_frac: float = 0.10,
+    ) -> Dict[AssetType, float]:
+        """Compute allocations inversely proportional to volatility.
+
+        The reserve fraction is set aside first; the remainder is split
+        across lanes with allocation_i prop 1/vol_i.
+
+        Args:
+            volatilities: Annualised volatility per :class:`AssetType`.
+            total_capital: Total portfolio USD value.
+            reserve_frac: Fraction to hold as reserve (default 0.10).
+
+        Returns:
+            USD amount per :class:`AssetType`.
+        """
+        investable = total_capital * (1.0 - reserve_frac)
+        inv_vol = {at: 1.0 / max(v, 1e-8) for at, v in volatilities.items()}
+        total_inv = sum(inv_vol.values())
+        return {
+            at: round(investable * (iv / total_inv), 2)
+            for at, iv in inv_vol.items()
+        }
+
+    def get_drift_report(self) -> Dict[str, Any]:
+        """Return target allocation and reserve details."""
+        alloc = self.allocate()
+        lane_targets = self.allocate_by_type()
+        return {
+            "total_capital": self._total_capital,
+            "fractions": dict(self._fractions),
+            "allocations": alloc,
+            "lane_targets": {at.value: amt for at, amt in lane_targets.items()},
+            "reserve": alloc.get("reserve", 0.0),
+        }
 
 
 class AssetRouter:
@@ -28,6 +170,10 @@ class AssetRouter:
         settings: Bot configuration.
         risk_manager: Shared :class:`RiskManager` instance.
         mode: ``"paper"`` or ``"live"``.
+        total_capital: Optional total portfolio USD. When provided a
+            :class:`PortfolioAllocator` is created for cross-lane
+            capital management. ``None`` (default) is backward-compatible
+            and skips allocation.
     """
 
     def __init__(
@@ -36,6 +182,7 @@ class AssetRouter:
         risk_manager: Optional[Any] = None,
         mode: str = "paper",
         safety: Optional[Any] = None,
+        total_capital: Optional[float] = None,
     ) -> None:
         self._settings = settings or _default_settings
         self._mode = mode
@@ -44,6 +191,14 @@ class AssetRouter:
         self._enabled: List[AssetType] = []
         self._executors: Dict[AssetType, Any] = {}
         self._lane_status: Dict[AssetType, str] = {}
+        self._portfolio: Optional[PortfolioAllocator] = None
+
+        if total_capital is not None:
+            self._portfolio = PortfolioAllocator(total_capital)
+            logger.info(
+                "Portfolio allocator enabled — total_capital=%.2f",
+                total_capital,
+            )
 
         self._init_lanes()
 
@@ -232,6 +387,45 @@ class AssetRouter:
             "has_stock": AssetType.STOCK in self._executors,
             "has_bet": AssetType.BET in self._executors,
         }
+
+    def get_allocation_report(self) -> Dict[str, Any]:
+        """Return target-vs-actual allocation across lanes.
+
+        Requires ``total_capital`` to have been passed at construction;
+        returns an empty dict with a warning otherwise.
+
+        Returns:
+            Dict with ``allocator`` (config / targets), ``actual``
+            (current equity per lane), and ``rebalance`` actions.
+        """
+        if self._portfolio is None:
+            logger.warning("get_allocation_report called but no total_capital set")
+            return {"status": "no_allocator", "detail": "Pass total_capital to AssetRouter to enable"}
+
+        report: Dict[str, Any] = {}
+        report["allocator"] = self._portfolio.get_drift_report()
+
+        # actual equity per lane
+        bal = self.get_unified_balance()
+        actual: Dict[str, float] = {}
+        for lane_name, lane_bal in bal.get("by_lane", {}).items():
+            if isinstance(lane_bal, dict) and "error" not in lane_bal:
+                total = 0.0
+                for currency, amounts in lane_bal.items():
+                    if isinstance(amounts, dict) and "total" in amounts:
+                        total += amounts["total"]
+                actual[lane_name] = round(total, 2)
+        report["actual"] = actual
+
+        # build current_equity by AssetType
+        equity: Dict[AssetType, float] = {}
+        for at in (AssetType.CRYPTO, AssetType.STOCK, AssetType.BET):
+            equity[at] = actual.get(at.value, 0.0)
+        report["rebalance"] = {
+            at.value: action for at, action in self._portfolio.rebalance(equity).items()
+        }
+
+        return report
 
     @property
     def enabled_asset_types(self) -> List[AssetType]:

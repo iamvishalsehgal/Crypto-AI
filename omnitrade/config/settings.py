@@ -77,6 +77,11 @@ class TradingSettings(BaseSettings):
                     "Must exceed round-trip costs (fees+slippage ~0.3%). "
                     "Aligns with take_profit target — set to 0.5× take_profit minimum.",
     )
+    min_confidence: float = Field(
+        default=0.65,
+        description="Minimum confidence threshold to execute a trade signal "
+                    "(0.0 = always execute, 1.0 = only near-certain signals).",
+    )
 
 
 class SafetySettings(BaseSettings):
@@ -376,6 +381,17 @@ class AssetSettings(BaseSettings):
     )
 
 
+class LoggingSettings(BaseSettings):
+    """Logging configuration — structured log output and related options."""
+
+    model_config = SettingsConfigDict(env_prefix="LOGGING_")
+
+    structured_logging: bool = Field(
+        default=False,
+        description="Enable structured JSON logging via StructuredFormatter",
+    )
+
+
 class Settings(BaseSettings):
     """
     Root settings object that aggregates every sub-configuration.
@@ -405,6 +421,7 @@ class Settings(BaseSettings):
     onchain: OnChainSettings = Field(default_factory=OnChainSettings)
     scraper: WebScraperSettings = Field(default_factory=WebScraperSettings)
     asset: AssetSettings = Field(default_factory=AssetSettings)
+    logging: LoggingSettings = Field(default_factory=LoggingSettings)
 
     # ── Live-trading safety lock ─────────────────────────────────────────
     trading_mode: str = Field(

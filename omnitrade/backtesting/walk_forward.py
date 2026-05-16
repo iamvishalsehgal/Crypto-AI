@@ -2,9 +2,10 @@
 Walk-forward validation for the AI Crypto Trading Bot.
 
 Implements time-series-aware walk-forward analysis that trains a model on
-successive expanding or rolling windows and tests on the immediately
-following out-of-sample period.  This prevents future data leakage and
-gives a realistic estimate of live-trading performance.
+successive expanding or rolling windows and tests on the following
+out-of-sample period.  An embargo gap between training and testing prevents
+future data leakage through correlated features such as rolling indicators
+whose look-back window spans the train/test boundary.
 """
 
 from __future__ import annotations
@@ -37,6 +38,8 @@ class WindowResult:
     test_end: Any
     train_size: int
     test_size: int
+    embargo_start: Any = None
+    embargo_end: Any = None
     in_sample_return: float = 0.0
     out_sample_return: float = 0.0
     in_sample_sharpe: float = 0.0
@@ -83,6 +86,7 @@ class WalkForwardValidator:
         model_trainer_func: Callable[[pd.DataFrame, pd.DataFrame], Dict[str, float]],
         data: pd.DataFrame,
         train_ratio: float = 0.8,
+        embargo_periods: int = 5,
     ) -> List[WindowResult]:
         """Run walk-forward validation.
 
@@ -100,6 +104,10 @@ class WalkForwardValidator:
         train_ratio:
             Fraction of each window devoted to training (the rest is
             the test set).
+        embargo_periods:
+            Number of bars to skip between the end of the training set
+            and the start of the test set, forming an embargo gap that
+            prevents future data leakage through correlated features.
 
         Returns
         -------
@@ -114,10 +122,10 @@ class WalkForwardValidator:
         if "timestamp" in data.columns and not isinstance(data.index, pd.DatetimeIndex):
             data = data.set_index("timestamp")
 
-        windows = self._create_windows(data, self._n_windows, train_ratio)
+        windows = self._create_windows(data, self._n_windows, train_ratio, embargo_periods)
         results: List[WindowResult] = []
 
-        for wid, (train_start, train_end, test_start, test_end) in enumerate(windows):
+        for wid, (train_start, train_end, test_start, test_end, embargo_start, embargo_end) in enumerate(windows):
             train_data = data.loc[train_start:train_end]
             test_data = data.loc[test_start:test_end]
 
@@ -154,6 +162,8 @@ class WalkForwardValidator:
                 test_end=test_end,
                 train_size=len(train_data),
                 test_size=len(test_data),
+                embargo_start=embargo_start,
+                embargo_end=embargo_end,
                 in_sample_return=float(metrics.get("in_sample_return", 0.0)),
                 out_sample_return=float(metrics.get("return", 0.0)),
                 in_sample_sharpe=float(metrics.get("in_sample_sharpe", 0.0)),
@@ -169,13 +179,20 @@ class WalkForwardValidator:
         logger.info("Walk-forward validation complete: %d/%d windows succeeded", len(results), self._n_windows)
         return results
 
-    def aggregate_results(self, window_results: List[WindowResult]) -> Dict[str, Any]:
+    def aggregate_results(
+        self,
+        window_results: List[WindowResult],
+        embargo_periods: int = 5,
+    ) -> Dict[str, Any]:
         """Compute aggregate statistics across all walk-forward windows.
 
         Parameters
         ----------
         window_results:
             Output of :meth:`validate`.
+        embargo_periods:
+            Number of embargo bars used during validation (included in
+            the returned dict for provenance).
 
         Returns
         -------
@@ -194,6 +211,7 @@ class WalkForwardValidator:
                 "consistency_score": 0.0,
                 "n_windows": 0,
                 "n_profitable_windows": 0,
+                "embargo_periods": embargo_periods,
             }
 
         os_returns = np.array([wr.out_sample_return for wr in window_results])
@@ -213,6 +231,7 @@ class WalkForwardValidator:
             "consistency_score": consistency,
             "n_windows": len(window_results),
             "n_profitable_windows": n_profitable,
+            "embargo_periods": embargo_periods,
         }
 
     def is_consistent(self, results: List[WindowResult]) -> bool:
@@ -326,12 +345,21 @@ class WalkForwardValidator:
         data: pd.DataFrame,
         n_windows: int,
         train_ratio: float,
-    ) -> List[Tuple[Any, Any, Any, Any]]:
-        """Create non-overlapping walk-forward (train, test) windows.
+        embargo_periods: int = 5,
+    ) -> List[Tuple[Any, Any, Any, Any, Any, Any]]:
+        """Create non-overlapping walk-forward (train, test) windows with an
+        embargo gap between training and testing periods.
 
         The dataset is partitioned into *n_windows* consecutive segments.
         Within each segment the first ``train_ratio`` fraction of rows is
         the training set and the remainder is the test set.
+
+        An *embargo* gap of ``embargo_periods`` bars is inserted between
+        the end of the training set and the start of the test set.  This
+        prevents future data leakage through correlated features such as
+        rolling indicators whose look-back window spans the train/test
+        boundary.  The embargo bars are excluded from both training and
+        testing.
 
         This is *anchored* walk-forward: each window is independent,
         ensuring no future data leakage.
@@ -344,11 +372,20 @@ class WalkForwardValidator:
             Number of walk-forward splits.
         train_ratio:
             Fraction of each window used for training.
+        embargo_periods:
+            Number of bars to skip between the end of the training set
+            and the start of the test set, creating an embargo gap.
+            When 0, no gap is inserted and no embargo fields are set.
 
         Returns
         -------
-        list of (train_start, train_end, test_start, test_end) tuples
-            Index values (timestamps) delineating each window.
+        list of (train_start, train_end, test_start, test_end,
+                 embargo_start, embargo_end) tuples
+            Index values (timestamps) delineating each window.  The
+            embargo period is the gap between *train_end* and
+            *test_start* -- those bars are excluded from both training
+            and testing.  When ``embargo_periods`` is 0 the embargo
+            fields are ``None``.
         """
         if train_ratio <= 0.0 or train_ratio >= 1.0:
             raise ValueError(f"train_ratio must be in (0, 1), got {train_ratio}")
@@ -361,7 +398,7 @@ class WalkForwardValidator:
             )
 
         window_size = n // n_windows
-        windows: List[Tuple[Any, Any, Any, Any]] = []
+        windows: List[Tuple[Any, Any, Any, Any, Any, Any]] = []
 
         for i in range(n_windows):
             start_idx = i * window_size
@@ -373,11 +410,31 @@ class WalkForwardValidator:
             if split_idx >= end_idx:
                 split_idx = end_idx - 1
 
+            test_start_idx = split_idx + embargo_periods
+
+            # Skip window if embargo makes test set empty
+            if test_start_idx >= end_idx:
+                logger.warning(
+                    "Window %d: embargo_periods=%d makes test set empty; "
+                    "skipping (split=%d, end=%d)",
+                    i, embargo_periods, split_idx, end_idx,
+                )
+                continue
+
             train_start = data.index[start_idx]
             train_end = data.index[split_idx - 1] if split_idx > start_idx else data.index[start_idx]
-            test_start = data.index[split_idx]
+
+            # Capture embargo gap (None when embargo_periods == 0)
+            if embargo_periods > 0:
+                embargo_start = data.index[split_idx]
+                embargo_end = data.index[split_idx + embargo_periods - 1]
+            else:
+                embargo_start = None
+                embargo_end = None
+
+            test_start = data.index[test_start_idx]
             test_end = data.index[end_idx - 1]
 
-            windows.append((train_start, train_end, test_start, test_end))
+            windows.append((train_start, train_end, test_start, test_end, embargo_start, embargo_end))
 
         return windows

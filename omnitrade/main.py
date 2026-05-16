@@ -615,6 +615,24 @@ class TradingBot:
             await asyncio.gather(*all_tasks, return_exceptions=True)
             logger.info("All agents stopped")
 
+    async def _execute_and_record(self, signal: UnifiedSignal, db_label: str) -> dict:
+        """Route a signal, send alert on fill, and store the result.
+
+        Shared helper for crypto / stock / betting execution tails to avoid
+        duplicating the route→alert→store pattern.
+        """
+        result = self.router.route_signal(signal)
+
+        if result.get("status") == "filled":
+            await self.notifier.send_trade_alert(result)
+
+            try:
+                self.db.store_trade(result)
+            except Exception as exc:
+                logger.warning("Failed to store %s trade: %s", db_label, exc)
+
+        return result
+
     async def _process_symbol(self, symbol: str) -> None:
         """Run one full cycle for a single symbol."""
         # 1. Collect data
@@ -633,7 +651,7 @@ class TradingBot:
         )
 
         # 4. Execute if actionable
-        if self.ensemble.should_execute(signal_result, min_confidence=0.65):
+        if self.ensemble.should_execute(signal_result, min_confidence=self._settings.trading.min_confidence):
             crypto_exec = self.router.crypto_executor
             balance = crypto_exec.get_balance()
             usdt_total = balance.get("USDT", {}).get("total", 0)
@@ -648,16 +666,7 @@ class TradingBot:
                 price=0.0,
             )
 
-            result = self.router.route_signal(signal)
-
-            if result.get("status") == "filled":
-                await self.notifier.send_trade_alert(result)
-
-                # Store in database
-                try:
-                    self.db.store_trade(result)
-                except Exception as exc:
-                    logger.warning("Failed to store trade: %s", exc)
+            await self._execute_and_record(signal, db_label="crypto")
 
     async def _process_stock(self, ticker: str) -> None:
         """Run one full cycle for a stock ticker."""
@@ -695,7 +704,7 @@ class TradingBot:
         )
 
         # 4. Execute if actionable
-        if self.ensemble.should_execute(signal_result, min_confidence=0.65):
+        if self.ensemble.should_execute(signal_result, min_confidence=self._settings.trading.min_confidence):
             last_close = float(ohlcv["close"].iloc[-1])
             balance = self.router.stock_executor.get_balance() if self.router.stock_executor else {}
             usd_total = balance.get("USD", {}).get("total", 10_000)
@@ -711,15 +720,7 @@ class TradingBot:
                 metadata={"fundamentals": fundamentals},
             )
 
-            result = self.router.route_signal(signal)
-
-            if result.get("status") == "filled":
-                await self.notifier.send_trade_alert(result)
-
-                try:
-                    self.db.store_trade(result)
-                except Exception as exc:
-                    logger.warning("Failed to store stock trade: %s", exc)
+            await self._execute_and_record(signal, db_label="stock")
 
     async def _process_betting(self) -> None:
         """Run one full cycle for sports betting."""
@@ -757,9 +758,7 @@ class TradingBot:
                 if result.get("status") == "filled":
                     await self.notifier.send_trade_alert(result)
                     try:
-                        self.db.connect()
                         self.db.store_trade(result)
-                        self.db.disconnect()
                     except Exception as exc:
                         logger.warning("Failed to store bet: %s", exc)
 
@@ -791,7 +790,7 @@ class TradingBot:
                 symbol = pos.get("symbol", "")
                 if symbol and symbol not in prices:
                     try:
-                        ticker = crypto_exec._exchange.fetch_ticker(symbol)
+                        ticker = crypto_exec.fetch_ticker(symbol)
                         prices[symbol] = ticker["last"]
                     except Exception:
                         pass
@@ -848,7 +847,6 @@ class TradingBot:
 
         # Disable sandbox for backtesting — testnet limits historical data
         if self._settings.exchange.sandbox_mode:
-            self._settings.exchange.sandbox_mode = False
             self.market_collector._exchange.set_sandbox_mode(False)
             logger.info("Sandbox mode disabled for backtesting (real data, no trades executed)")
         engine = BacktestEngine(self._settings)
@@ -989,21 +987,22 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
 
+    bot = TradingBot(mode=args.mode, asset_types=args.asset_types)
+
+    # Apply CLI overrides to the bot's deep copy (not the module-level singleton)
     if args.symbols:
-        settings.exchange.supported_symbols = args.symbols
+        bot._settings.exchange.supported_symbols = args.symbols
     if args.tickers:
-        settings.stock.supported_tickers = args.tickers
+        bot._settings.stock.supported_tickers = args.tickers
 
     # ── Configuration validation ───────────────────────────────────
     try:
-        warnings_list = settings.validate()
+        warnings_list = bot._settings.validate()
         for msg in warnings_list:
             logger.warning("Config: %s", msg)
     except ValueError as exc:
         logger.critical("Configuration validation failed:\n%s", exc)
         sys.exit(1)
-
-    bot = TradingBot(mode=args.mode, asset_types=args.asset_types)
 
     # Graceful shutdown on SIGINT/SIGTERM
     def handle_signal(signum, frame):
