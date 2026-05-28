@@ -465,8 +465,12 @@ class CNNTrainer:
         dict
             Keys: ``train_loss``, ``val_loss``, ``train_accuracy``,
             ``val_accuracy``, ``epochs_trained``.
+            Note: train_loss/train_accuracy are from the last training epoch;
+            model weights are restored to the best val_loss epoch.
         """
         # Remap labels: {-1, 0, 1} -> {0, 1, 2}.
+        if len(images) == 0 or len(labels) == 0:
+            raise ValueError("Cannot train CNN on empty dataset")
         labels_mapped = np.asarray(labels, dtype=np.int64) + 1
 
         # Convert images to float tensors in [0, 1], channels-first.
@@ -576,6 +580,7 @@ class CNNTrainer:
 
         self._is_trained = True
 
+        # NOTE: train_loss/train_accuracy from last epoch; model weights from best_val_loss epoch
         metrics: Dict[str, Any] = {
             "train_loss": round(train_loss, 4),
             "val_loss": round(best_val_loss, 4),

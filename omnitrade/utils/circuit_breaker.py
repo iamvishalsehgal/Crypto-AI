@@ -21,15 +21,24 @@ class CircuitBreaker:
 
     @property
     def is_open(self) -> bool:
+        """Pure read — True if tripped and cooldown not elapsed. No side effects."""
+        if self._tripped_at is None:
+            return False
+        return (time.time() - self._tripped_at) <= self.cooldown
+
+    def check_and_reset(self) -> bool:
+        """Return True if breaker was open and cooldown elapsed (auto-reset)."""
         if self._tripped_at is None:
             return False
         if time.time() - self._tripped_at > self.cooldown:
             self.reset()
             logger.info("Circuit breaker reset after cooldown")
-            return False
-        return True
+            return True
+        return False
 
     def record_failure(self) -> None:
+        if self._tripped_at is not None:
+            return  # already tripped — cooldown active, don't extend
         self._failures += 1
         if self._failures >= self.threshold:
             self._tripped_at = time.time()

@@ -79,11 +79,14 @@ class PaperWallet:
         fee = fee_rate if fee_rate is not None else self.fee_rate
         slip = slippage if slippage is not None else self.slippage
 
-        # Apply slippage: worsens fill for buys, worsens fill for sells
-        if side == "buy":
-            exec_price = price * (1.0 + slip)
+        # Apply slippage for market orders only; limit orders fill at limit or better
+        if order_type == "market":
+            if side == "buy":
+                exec_price = price * (1.0 + slip)
+            else:
+                exec_price = price * (1.0 - slip)
         else:
-            exec_price = price * (1.0 - slip)
+            exec_price = price
 
         if base_amount is not None and side == "sell":
             filled_base = base_amount
@@ -91,20 +94,33 @@ class PaperWallet:
             amount_quote = filled_base * exec_price
         else:
             filled_base = amount_quote / exec_price if exec_price > 0 else 0.0
+        if filled_base <= 0:
+            return {
+                "order_id": None, "symbol": symbol, "side": side,
+                "status": "rejected",
+                "reason": f"exec_price={exec_price} yields zero base amount",
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
         fee_cost = amount_quote * fee
         base_asset = symbol.split("/")[0]
 
         if side == "buy":
-            self._balances[self.base_currency] = (
-                self._balances.get(self.base_currency, 0.0) - amount_quote - fee_cost
-            )
+            current_balance = self._balances.get(self.base_currency, 0.0)
+            if current_balance < amount_quote:
+                raise ValueError(
+                    f"Insufficient balance: {symbol} buy requires {amount_quote:.2f} "
+                    f"{self.base_currency} but only {current_balance:.2f} available"
+                )
+            # Fee charged in received asset on buys (exchange convention)
+            base_fee = (filled_base * fee) if filled_base > 0 else 0.0
+            self._balances[self.base_currency] = current_balance - amount_quote
             self._balances[base_asset] = (
-                self._balances.get(base_asset, 0.0) + filled_base
+                self._balances.get(base_asset, 0.0) + filled_base - base_fee
             )
             self._positions.append({
                 "id": str(uuid.uuid4())[:8],
                 "symbol": symbol,
-                "side": "buy",
+                "side": "long",
                 "entry_price": exec_price,
                 "base_amount": filled_base,
                 "quote_amount": amount_quote,
@@ -121,9 +137,7 @@ class PaperWallet:
                 self._balances.get(self.base_currency, 0.0) + amount_quote - fee_cost
             )
             self._balances[base_asset] = held - filled_base
-            self._positions = [
-                p for p in self._positions if p["symbol"] != symbol
-            ]
+            self._remove_sold_from_positions(symbol, filled_base)
 
         result = {
             "order_id": str(uuid.uuid4())[:12],
@@ -141,6 +155,22 @@ class PaperWallet:
         self._order_history.append(result)
         return result
 
+    def _remove_sold_from_positions(self, symbol: str, base_sold: float) -> None:
+        """Remove lots FIFO until *base_sold* is exhausted."""
+        remaining = base_sold
+        kept: List[Dict] = []
+        for pos in self._positions:
+            if pos["symbol"] != symbol:
+                kept.append(pos)
+                continue
+            if pos["base_amount"] <= remaining:
+                remaining -= pos["base_amount"]
+            else:
+                pos["base_amount"] -= remaining
+                remaining = 0.0
+                kept.append(pos)
+        self._positions = kept
+
     # ------------------------------------------------------------------
     # Closing
     # ------------------------------------------------------------------
@@ -154,10 +184,13 @@ class PaperWallet:
         if not positions:
             return None
 
+        # Determine close side from position direction
+        pos_side = positions[0].get("side", "long")
+        close_side = "buy" if pos_side in ("sell", "short") else "sell"
         total_base = sum(p.get("base_amount", 0) for p in positions)
         quote_amount = total_base * price
         return self.simulate_order(
-            symbol, "sell", quote_amount, price, base_amount=total_base,
+            symbol, close_side, quote_amount, price, base_amount=total_base,
         )
 
     def close_all_positions(self, price_provider) -> List[Dict]:
@@ -227,10 +260,24 @@ class PaperWallet:
     # Convenience
     # ------------------------------------------------------------------
 
-    @property
-    def total_equity(self) -> float:
-        """Quote-currency balance (excluding unrealized PnL)."""
-        return self._balances.get(self.base_currency, 0.0)
+    def total_equity(self, price_provider=None) -> float:
+        """Total portfolio value: free balance + position mark-to-market.
+
+        When *price_provider* is given it is used for current prices;
+        otherwise falls back to cost basis (entry price).
+        """
+        equity = self._balances.get(self.base_currency, 0.0)
+        for pos in self._positions:
+            base = pos.get("base_amount", 0)
+            if price_provider is not None:
+                try:
+                    price = price_provider(pos["symbol"])
+                except Exception:
+                    price = pos.get("entry_price", 0)
+            else:
+                price = pos.get("entry_price", 0)
+            equity += base * price
+        return equity
 
     def add_balance(self, asset: str, amount: float) -> None:
         """Credit *amount* of *asset* to the paper wallet."""

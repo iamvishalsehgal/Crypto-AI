@@ -94,7 +94,7 @@ class PPOAgent:
                 pi=self.hidden_layers,
                 vf=self.hidden_layers,
             ),
-            activation_fn=None,  # uses default Tanh
+            # activation_fn omitted — SB3 defaults to nn.Tanh
         )
 
         self.model = PPO(
@@ -160,7 +160,6 @@ class PPOAgent:
 
         if eval_env is not None:
             eval_vec = DummyVecEnv([lambda: eval_env])
-            # Use same normalization stats as training env.
             eval_vec = VecNormalize(
                 eval_vec,
                 norm_obs=True,
@@ -169,6 +168,11 @@ class PPOAgent:
                 clip_reward=10.0,
                 training=False,
             )
+            # Inherit normalization stats from training env for correct validation
+            if hasattr(self._env, "obs_rms") and self._env.obs_rms is not None:
+                import copy as _copy
+                eval_vec.obs_rms = _copy.deepcopy(self._env.obs_rms)
+                eval_vec.ret_rms = _copy.deepcopy(self._env.ret_rms)
 
             best_model_path = str(self._model_dir / "best_model")
             eval_callback = EvalCallback(

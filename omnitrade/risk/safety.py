@@ -65,7 +65,7 @@ class SafetyGuard:
         self._halted: bool = False
         self._halt_reason: str = ""
         self._state_lock: threading.Lock = threading.Lock()
-        self._async_lock: Optional[asyncio.Lock] = None  # lazy init for async
+        self._async_lock: asyncio.Lock = asyncio.Lock()  # for async methods
         self._daily_reset_date: str = ""  # ISO date string for auto-reset
 
         # ── Rolling volatility history for dynamic thresholds ──
@@ -205,6 +205,7 @@ class SafetyGuard:
         """Call after every executed trade to update safety state."""
         now = time.time()
         today = datetime.fromtimestamp(now, tz=timezone.utc).date().isoformat()
+        # threading.Lock safe here: single-thread asyncio, no await inside critical section
         with self._state_lock:
             # Auto-reset daily counters on date change (defense against missed reset_daily)
             if self._daily_reset_date and self._daily_reset_date != today:

@@ -40,7 +40,7 @@ logger = get_logger(__name__)
 # Constants
 # ---------------------------------------------------------------------------
 NUM_CLASSES = 3  # BUY, HOLD, SELL
-ACTION_LABELS = {0: "BUY", 1: "HOLD", 2: "SELL"}
+ACTION_LABELS = {0: "SELL", 1: "HOLD", 2: "BUY"}
 
 
 # ---------------------------------------------------------------------------
@@ -160,11 +160,12 @@ class LSTMTrainer:
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.scaler: Optional[StandardScaler] = None
         self.model: Optional[LSTMPredictor] = None
+        self.feature_columns: Optional[list[str]] = None
 
         # Hyper-parameters sourced from settings with sensible fallbacks.
         self.hidden_size: int = getattr(settings.model, "lstm_units", 128)
         self.num_layers: int = getattr(settings.model, "lstm_layers", 2)
-        self.learning_rate: float = getattr(settings.model, "ddqn_learning_rate", 1e-3)
+        self.learning_rate: float = getattr(settings.model, "lstm_learning_rate", 1e-3)
         self.batch_size: int = getattr(settings.model, "batch_size", 64)
 
         logger.info(
@@ -209,9 +210,32 @@ class LSTMTrainer:
         features = data[feature_cols].values.astype(np.float32)
         targets = data[target_col].values.astype(np.int64)
 
-        # Remap labels from {-1, 0, 1} to {0, 1, 2} for CrossEntropyLoss
-        if (targets < 0).any():
-            targets = targets + 1
+        # Validate features
+        if not np.isfinite(features).all():
+            bad_cols = [feature_cols[i] for i in range(len(feature_cols))
+                        if not np.isfinite(features[:, i]).all()]
+            raise ValueError(f"Features contain NaN/Inf in columns: {bad_cols}")
+        if not np.isfinite(targets).all():
+            raise ValueError("Target column contains NaN or Inf values")
+
+        # Remap labels to {0, 1, 2} for CrossEntropyLoss.
+        # Support both {-1,0,1} (SELL/HOLD/BUY) and {0,1,2} (BUY/HOLD/SELL) conventions.
+        unique_labels = set(np.unique(targets))
+        if unique_labels == {-1, 0, 1}:
+            targets = targets + 1  # -> {0, 1, 2}
+        elif not unique_labels.issubset({0, 1, 2}):
+            raise ValueError(
+                f"Unexpected labels {unique_labels}. "
+                f"Must be a subset of {{-1, 0, 1}} or {{0, 1, 2}}."
+            )
+        elif unique_labels != {0, 1, 2}:
+            logger.warning(
+                "Training data missing class(es): %s — model may not predict absent classes",
+                {0, 1, 2} - unique_labels,
+            )
+
+        # Persist feature columns for inference-time alignment
+        self.feature_columns = feature_cols
 
         # Build sliding windows first (on raw, unscaled data).
         X_seqs: List[np.ndarray] = []
@@ -236,6 +260,10 @@ class LSTMTrainer:
         X_train = self.scaler.transform(X_train_flat).reshape(n_train, seq_len, n_feats)
 
         n_val = X_val_raw.shape[0]
+        if n_val == 0:
+            logger.warning("Validation set is empty — cloning training set as validation")
+            X_val_raw = X_train_raw
+            n_val = n_train
         X_val_flat = X_val_raw.reshape(-1, n_feats)
         X_val = self.scaler.transform(X_val_flat).reshape(n_val, seq_len, n_feats)
 
@@ -444,10 +472,14 @@ class LSTMTrainer:
         if not path.exists():
             raise FileNotFoundError(f"Checkpoint not found: {path}")
 
-        # weights_only=False: trusted local checkpoint contains sklearn/numpy
-        # objects (StandardScaler) with NumPy 2.x DTypes unsupported by
-        # PyTorch 2.6 safe unpickler. File is written by save_model() above.
-        checkpoint = torch.load(path, map_location=self.device, weights_only=False)
+        # Safe unpickling: register StandardScaler as a safe global for PyTorch 2.6+.
+        # Falls back to weights_only=False for older PyTorch versions.
+        try:
+            torch.serialization.add_safe_globals([StandardScaler])
+            use_weights_only = True
+        except AttributeError:
+            use_weights_only = False  # pre-2.6: must allow non-tensor unpickling
+        checkpoint = torch.load(path, map_location=self.device, weights_only=use_weights_only)
 
         self.model_type = checkpoint["model_type"]
         self.hidden_size = checkpoint["hidden_size"]
@@ -484,13 +516,26 @@ class LSTMTrainer:
             Integer label in {-1, 0, 1}.
         """
         if self.model is None or self.scaler is None:
+            logger.warning("LSTMPredictor not ready (model=%s, scaler=%s) — returning HOLD",
+                           "set" if self.model else "None",
+                           "set" if self.scaler else "None")
             return 0  # HOLD if not ready
 
-        numeric = df.select_dtypes(include=[np.number])
+        if self.feature_columns is not None:
+            available = [c for c in self.feature_columns if c in df.columns]
+            numeric = df[available]
+        else:
+            numeric = df.select_dtypes(include=[np.number])
+
+        nan_count = numeric.isna().sum().sum()
+        if nan_count > 0:
+            logger.warning("LSTMPredictor: %d NaN values replaced with 0 in input", nan_count)
         numeric = numeric.replace([np.inf, -np.inf], np.nan).fillna(0.0)
         n_rows, n_feats = numeric.shape
 
         if n_rows < seq_len:
+            logger.warning("Data too short for LSTM prediction: %d rows < %d seq_len — returning HOLD",
+                           n_rows, seq_len)
             return 0
 
         # Take last seq_len rows, scale, reshape to (1, seq_len, n_feats)
