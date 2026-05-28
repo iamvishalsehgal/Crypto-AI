@@ -49,7 +49,9 @@ class StockFundamentalFeatures:
             "pe_ratio": _safe(fundamentals.get("pe_ratio")),
             "forward_pe": _safe(fundamentals.get("forward_pe")),
             "pb_ratio": _safe(fundamentals.get("pb_ratio")),
-            "log_market_cap": np.log(max(_safe(fundamentals.get("market_cap")), 1.0)),
+            "log_market_cap": np.log(max(_safe(fundamentals.get("market_cap")), 1.0))
+            if not np.isnan(max(_safe(fundamentals.get("market_cap")), 1.0))
+            else 0.0,
             "eps": _safe(fundamentals.get("eps")),
             "dividend_yield": _safe(fundamentals.get("dividend_yield")),
             "debt_to_equity": _safe(fundamentals.get("debt_to_equity")),
@@ -142,11 +144,18 @@ class StockFeaturePipeline:
             fund_df = self.fundamental.compute_all(ohlcv, fundamentals)
 
             if not fund_df.empty and len(fund_df) == 1:
+                # Attach fundamentals ONLY to the last row to avoid look-ahead
+                # bias. Broadcasting current PE/market-cap to all historical
+                # rows would leak future information into the training data.
+                last_idx = tech_features.index[-1]
                 for col in fund_df.columns:
                     val = fund_df[col].iloc[0]
-                    tech_features[col] = val if not (isinstance(val, float) and np.isnan(val)) else 0.0
+                    clean = val if not pd.isna(val) else np.nan
+                    tech_features.loc[last_idx, col] = clean
 
-        tech_features = tech_features.ffill().bfill().fillna(0)
+        # Forward-fill warm-up NaNs only — no bfill (future data leak).
+        # Drop rows where indicators haven't warmed up yet.
+        tech_features = tech_features.ffill(limit=5).fillna(0)
 
         logger.info(
             "Stock feature pipeline: %d rows x %d columns",

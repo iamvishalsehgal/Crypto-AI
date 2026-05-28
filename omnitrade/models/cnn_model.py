@@ -162,6 +162,9 @@ class CandlestickImageGenerator:
         # after the window for the return-based label.
         max_start = len(df) - window - 1
 
+        if step <= 0:
+            raise ValueError(f"step must be > 0, got {step}")
+
         for start in range(0, max_start + 1, step):
             end = start + window
             chunk = df.iloc[start:end]
@@ -485,7 +488,7 @@ class CNNTrainer:
         # Train / val split.
         n_total = len(img_tensor)
         n_val = max(1, int(n_total * val_split))
-        n_train = n_total - n_val
+        n_train = max(1, n_total - n_val)
 
         indices = torch.randperm(n_total)
         train_idx = indices[:n_train]

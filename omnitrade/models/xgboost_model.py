@@ -54,7 +54,7 @@ class XGBoostTrader:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
 
-        n_estimators: int = settings.model.xgboost_n_estimators
+        n_estimators: int = getattr(settings.model, "xgboost_n_estimators", 100)
 
         self._model = XGBClassifier(
             n_estimators=n_estimators,
@@ -72,15 +72,14 @@ class XGBoostTrader:
             use_label_encoder=False,
             random_state=42,
             n_jobs=-1,
-            early_stopping_rounds=25,
         )
 
         self._is_fitted: bool = False
         self._feature_names: Optional[list[str]] = None
 
         logger.info(
-            "XGBoostTrader initialised (n_estimators=%d, max_depth=6, lr=0.1)",
-            n_estimators,
+            "XGBoostTrader initialised (n_estimators=%d, max_depth=%d, lr=%.2f)",
+            n_estimators, self._model.max_depth, self._model.learning_rate,
         )
 
     # ------------------------------------------------------------------
@@ -141,6 +140,7 @@ class XGBoostTrader:
             sample_weight=sample_weight,
             eval_set=[(X_val, y_val_mapped)],
             verbose=False,
+            early_stopping_rounds=25,
         )
         self._is_fitted = True
 
@@ -209,10 +209,14 @@ class XGBoostTrader:
             contains NaN/Inf values.
         """
         self._check_fitted()
-        if isinstance(X, pd.DataFrame):
-            X = X.values
-        if not np.isfinite(X).all():
-            raise RuntimeError("XGBoostTrader.predict received NaN or Inf values")
+        if not isinstance(X, pd.DataFrame):
+            X = np.asarray(X, dtype=np.float64)
+            if not np.isfinite(X).all():
+                raise RuntimeError("XGBoostTrader.predict received NaN or Inf values")
+        else:
+            X_array = X.values
+            if not np.isfinite(X_array).all():
+                raise RuntimeError("XGBoostTrader.predict received NaN or Inf values")
         internal_preds = self._model.predict(X)
         return self._unmap_labels(internal_preds)
 
@@ -231,6 +235,12 @@ class XGBoostTrader:
             ``[SELL, HOLD, BUY]``.
         """
         self._check_fitted()
+        if isinstance(X, pd.DataFrame):
+            X_array = X.values
+        else:
+            X_array = np.asarray(X)
+        if not np.isfinite(X_array).all():
+            raise RuntimeError("XGBoostTrader.predict_proba received NaN or Inf values")
         return self._model.predict_proba(X)
 
     # ------------------------------------------------------------------

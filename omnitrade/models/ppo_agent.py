@@ -315,7 +315,11 @@ class RecurrentPPOAgent:
         )
         self.n_steps: int = getattr(self._model_cfg, "ppo_n_steps", 2048)
         self.batch_size: int = getattr(self._model_cfg, "ppo_batch_size", 64)
+        self.n_epochs: int = getattr(self._model_cfg, "ppo_n_epochs", 10)
+        self.gamma: float = getattr(self._model_cfg, "ppo_gamma", 0.99)
+        self.gae_lambda: float = getattr(self._model_cfg, "ppo_gae_lambda", 0.95)
         self.ent_coef: float = getattr(self._model_cfg, "ppo_ent_coef", 0.01)
+        self.clip_range: float = getattr(self._model_cfg, "ppo_clip_range", 0.2)
         self.lstm_hidden_size: int = getattr(
             self._model_cfg, "ppo_lstm_hidden_size", 128
         )
@@ -349,7 +353,11 @@ class RecurrentPPOAgent:
             learning_rate=self.learning_rate,
             n_steps=self.n_steps,
             batch_size=self.batch_size,
+            n_epochs=self.n_epochs,
+            gamma=self.gamma,
+            gae_lambda=self.gae_lambda,
             ent_coef=self.ent_coef,
+            clip_range=self.clip_range,
             policy_kwargs=policy_kwargs,
             tensorboard_log=tensorboard_log,
             verbose=0,

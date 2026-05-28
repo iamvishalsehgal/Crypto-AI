@@ -18,6 +18,7 @@ Usage::
 
 from __future__ import annotations
 
+import math
 from typing import Any, Callable, Dict, List, Optional, Protocol, Tuple
 
 import numpy as np
@@ -98,8 +99,8 @@ class EnsembleVoter:
         ValueError
             If *weight* is negative.
         """
-        if weight < 0:
-            raise ValueError(f"Weight must be non-negative; got {weight}")
+        if weight < 0 or (isinstance(weight, float) and math.isnan(weight)):
+            raise ValueError(f"Weight must be non-negative finite; got {weight}")
 
         self._models[name] = (model, weight)
         logger.info("Registered model '%s' with weight %.2f", name, weight)
@@ -123,8 +124,8 @@ class EnsembleVoter:
         """
         if name not in self._models:
             raise KeyError(f"Model '{name}' is not registered")
-        if new_weight < 0:
-            raise ValueError(f"Weight must be non-negative; got {new_weight}")
+        if new_weight < 0 or (isinstance(new_weight, float) and math.isnan(new_weight)):
+            raise ValueError(f"Weight must be non-negative finite; got {new_weight}")
 
         model_instance, _ = self._models[name]
         self._models[name] = (model_instance, new_weight)
@@ -211,7 +212,9 @@ class EnsembleVoter:
         winning_signal = max(weighted_scores, key=weighted_scores.get)  # type: ignore[arg-type]
 
         # Confidence: proportion of total weight that backed the winner.
-        total_weight = sum(weighted_scores.values())
+        total_weight = sum(
+            v for v in weighted_scores.values() if not np.isnan(v)
+        )
         confidence = (
             weighted_scores[winning_signal] / total_weight
             if total_weight > 0
@@ -363,7 +366,12 @@ class EnsembleVoter:
 
             model_preds = backtest_results[name]
 
-            # Compute accuracy.
+            if model_preds.dtype != actual.dtype:
+                logger.warning(
+                    "Model '%s' predictions dtype (%s) != actual dtype (%s) — auto-converting",
+                    name, model_preds.dtype, actual.dtype,
+                )
+                model_preds = model_preds.astype(actual.dtype)
             correct = (model_preds == actual).sum()
             total = len(actual)
             accuracy = correct / total if total > 0 else 0.0
@@ -476,12 +484,10 @@ class EnsembleVoter:
             )
             return _HOLD
 
-        # If the result is array-like, take the first element.
-        if isinstance(raw, (np.ndarray, list, pd.Series)):
-            raw = raw[0] if len(raw) > 0 else 0
-
-        # If still array-like (e.g. LSTM softmax output), take argmax
+        # If multi-element array (e.g. LSTM softmax), take argmax first
         if isinstance(raw, np.ndarray) and raw.ndim >= 1 and len(raw) > 1:
             raw = int(np.argmax(raw))
+        elif isinstance(raw, (np.ndarray, list, pd.Series)):
+            raw = raw[0] if len(raw) > 0 else 0
 
         return EnsembleVoter._normalise_signal(raw)

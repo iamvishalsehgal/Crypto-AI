@@ -91,8 +91,9 @@ class FeatureSelector:
         if dropped:
             logger.warning("Dropped all-NaN columns before fitting: %s", dropped)
 
-        # Fill remaining NaN values with column medians
-        X_clean = X_clean.fillna(X_clean.median())
+        # Forward-fill remaining NaN (time-series safe: no look-ahead).
+        # Do NOT use bfill() — that leaks future values into past rows.
+        X_clean = X_clean.ffill().fillna(0)
 
         # Determine number of unique classes for the objective
         n_classes = y.nunique()

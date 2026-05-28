@@ -342,12 +342,12 @@ class AutoRetrainer:
                             "Aligned betting data on %d common rows for %s", len(common_idx), sport,
                         )
                     else:
-                        min_len = min(len(features), len(labels))
-                        features = features.iloc[:min_len]
-                        labels = labels.iloc[:min_len]
-                        logger.warning(
-                            "Fallback truncation for %s to %d rows — row pairing may be arbitrary", sport, min_len,
+                        logger.error(
+                            "Cannot align betting data for %s: only %d common rows (need 20). Skipping.",
+                            sport, len(common_idx),
                         )
+                        result[sport] = "skipped: insufficient aligned data"
+                        continue
 
                 model.train(features, labels)
                 result[sport] = "retrained"
@@ -486,7 +486,11 @@ class AutoRetrainer:
             weights[models[0][0]] = 1.0
             return weights
 
-        # Softmax-style weighting: profitable models get higher weight
+        # Softmax-style weighting: profitable models get higher weight.
+        # Filter NaN/Inf PnL values before computing range.
+        models = [(n, p) for n, p in models if np.isfinite(p)]
+        if not models:
+            return weights
         pnls = np.array([pnl for _, pnl in models])
         pnl_range = pnls.max() - pnls.min()
 

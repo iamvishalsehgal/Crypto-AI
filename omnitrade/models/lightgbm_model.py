@@ -113,9 +113,12 @@ class LightGBMTrader:
         y_train_mapped = self._remap_labels(y_train)
         y_val_mapped = self._remap_labels(y_val)
 
-        # Compute balanced sample weights from class distribution
+        # Compute balanced sample weights from class distribution.
+        # Initialize for all 3 classes (0, 1, 2) with default weight 1.0
+        # so absent classes don't cause KeyError downstream.
+        class_weight: Dict[int, float] = {0: 1.0, 1: 1.0, 2: 1.0}
         classes, counts = np.unique(y_train_mapped, return_counts=True)
-        class_weight = {c: len(y_train_mapped) / (len(classes) * cnt) for c, cnt in zip(classes, counts)}
+        class_weight.update({c: len(y_train_mapped) / (len(classes) * cnt) for c, cnt in zip(classes, counts)})
         sample_weight = np.array([class_weight[y] for y in y_train_mapped])
 
         logger.info(
@@ -177,16 +180,29 @@ class LightGBMTrader:
     def predict(self, X: Union[np.ndarray, pd.DataFrame]) -> np.ndarray:
         """Return trading signals in {-1, 0, 1}."""
         self._check_fitted()
-        if isinstance(X, pd.DataFrame):
-            X = X.values
-        if not np.isfinite(X).all():
-            raise RuntimeError("LightGBMTrader.predict received NaN or Inf values")
+        if not isinstance(X, pd.DataFrame):
+            X_arr = np.asarray(X, dtype=np.float64)
+            if not np.issubdtype(X_arr.dtype, np.number):
+                raise ValueError(f"X contains non-numeric dtype: {X_arr.dtype}")
+            if not np.isfinite(X_arr).all():
+                raise RuntimeError("LightGBMTrader.predict received NaN or Inf values")
+            X = X_arr
+        else:
+            X_array = X.values
+            if not np.isfinite(X_array).all():
+                raise RuntimeError("LightGBMTrader.predict received NaN or Inf values")
         internal_preds = self._model.predict(X)
         return self._unmap_labels(internal_preds)
 
     def predict_proba(self, X: Union[np.ndarray, pd.DataFrame]) -> np.ndarray:
         """Return class probabilities, columns [SELL, HOLD, BUY]."""
         self._check_fitted()
+        if isinstance(X, pd.DataFrame):
+            X_array = X.values
+        else:
+            X_array = np.asarray(X)
+        if not np.isfinite(X_array).all():
+            raise RuntimeError("LightGBMTrader.predict_proba received NaN or Inf values")
         return self._model.predict_proba(X)
 
     # ------------------------------------------------------------------
@@ -241,11 +257,19 @@ class LightGBMTrader:
             self._is_fitted = True
             logger.info("LightGBM model loaded from %s (joblib)", path)
             return
-        except Exception:
-            logger.debug("Not a joblib file, trying booster text format")
+        except (ValueError, EOFError, OSError, ModuleNotFoundError):
+            logger.debug("Not a valid joblib file, trying booster text format: %s", path)
 
+        logger.warning(
+            "LightGBM fallback load: reconstructing model wrapper from booster text. "
+            "Hyperparameters may differ from training. "
+            "Prefer saving in native LightGBM text format."
+        )
         booster = lgb.Booster(model_file=str(path))
-        self._model = LGBMClassifier(verbose=-1, random_state=42, n_jobs=-1)
+        self._model = LGBMClassifier(
+            n_estimators=booster.num_trees(),
+            verbose=-1, random_state=42, n_jobs=-1,
+        )
         self._model._Booster = booster
         self._model._n_features = booster.num_feature()
         self._model._n_features_in = booster.num_feature()

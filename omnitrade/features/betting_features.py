@@ -62,7 +62,15 @@ class BettingFeatures:
         df = self._compute_form_features(df, historical_df)
         df = self._compute_time_features(df)
 
-        df = df.dropna()
+        before = len(df)
+        mandatory = [c for c in ["prob_home", "prob_away", "commence_time"] if c in df.columns]
+        df = df.dropna(subset=mandatory) if mandatory else df
+        dropped = before - len(df)
+        if dropped:
+            logger.warning(
+                "Betting features: dropped %d/%d rows containing NaN (%.1f%% loss)",
+                dropped, before, 100.0 * dropped / before,
+            )
 
         logger.info("Betting features computed: %d rows x %d cols", *df.shape)
         return df
@@ -167,6 +175,9 @@ class BettingFeatures:
         if historical_df.empty or "home_score" not in historical_df.columns:
             return self._elo_ratings
 
+        if "commence_time" in historical_df.columns:
+            historical_df = historical_df.sort_values("commence_time")
+
         elo = self._elo_ratings.copy() if self._elo_ratings else {}
 
         for _, row in historical_df.iterrows():
@@ -233,9 +244,14 @@ class BettingFeatures:
             away_exp = league_avg_away
 
             if "prob_home" in df.columns and "prob_away" in df.columns:
-                fav_bias = 1.0 + max(0, _row.get("prob_home", 0.5) - 0.5)
-                home_exp = league_avg_home * fav_bias
-                away_exp = league_avg_away / fav_bias
+                prob_home_val = _row.get("prob_home", 0.5)
+                prob_away_val = _row.get("prob_away", 0.5)
+                if pd.isna(prob_home_val) or pd.isna(prob_away_val):
+                    prob_home_val, prob_away_val = 0.5, 0.5
+                # Ratio-based: home/away odds ratio scaled symmetrically
+                fav_ratio = max(prob_home_val, 0.05) / max(prob_away_val, 0.05)
+                home_exp = league_avg_home * fav_ratio
+                away_exp = league_avg_away / fav_ratio
 
             probs = self._poisson_match_probs(home_exp, away_exp)
             poisson_rows.append(probs)
@@ -306,18 +322,35 @@ class BettingFeatures:
                 if hs is None or aes is None:
                     continue
 
-                home_results = historical_df[
-                    (historical_df["home_team"] == home) | (historical_df["away_team"] == home)
-                ].tail(last_n)
+                if home and home not in home_forms:
+                    current_time = row.get("commence_time")
+                    mask = historical_df["commence_time"] <= current_time
+                    home_results = historical_df[
+                        mask & ((historical_df["home_team"] == home) | (historical_df["away_team"] == home))
+                    ].tail(last_n)
+                    if len(home_results) > 0:
+                        pts = 0
+                        for _, r in home_results.iterrows():
+                            if r["home_team"] == home and r["home_score"] > r["away_score"]:
+                                pts += 1
+                            elif r["away_team"] == home and r["away_score"] > r["home_score"]:
+                                pts += 1
+                        home_forms[home] = pts / len(home_results)
 
-                if len(home_results) > 0:
-                    pts = 0
-                    for _, r in home_results.iterrows():
-                        if r["home_team"] == home and r["home_score"] > r["away_score"]:
-                            pts += 1
-                        elif r["away_team"] == home and r["away_score"] > r["home_score"]:
-                            pts += 1
-                    home_forms[home] = pts / len(home_results)
+                if away and away not in away_forms:
+                    current_time = row.get("commence_time")
+                    mask = historical_df["commence_time"] <= current_time
+                    away_results = historical_df[
+                        mask & ((historical_df["home_team"] == away) | (historical_df["away_team"] == away))
+                    ].tail(last_n)
+                    if len(away_results) > 0:
+                        pts = 0
+                        for _, r in away_results.iterrows():
+                            if r["home_team"] == away and r["home_score"] > r["away_score"]:
+                                pts += 1
+                            elif r["away_team"] == away and r["away_score"] > r["home_score"]:
+                                pts += 1
+                        away_forms[away] = pts / len(away_results)
 
         df["home_form_pct"] = df["home_team"].map(home_forms).fillna(0.5)
         df["away_form_pct"] = df["away_team"].map(away_forms).fillna(0.5)
@@ -333,8 +366,10 @@ class BettingFeatures:
         if "commence_time" in df.columns:
             try:
                 times = pd.to_datetime(df["commence_time"], utc=True)
+                # Use fixed reference to avoid train/test distribution flip
+                ref = pd.Timestamp("2024-01-01", tz="UTC")
                 df["hours_to_match"] = (
-                    (times - pd.Timestamp.now(tz="UTC")).dt.total_seconds() / 3600.0
+                    (times - ref).dt.total_seconds() / 3600.0
                 )
                 df["match_hour"] = times.dt.hour.astype(float)
                 df["match_dayofweek"] = times.dt.dayofweek.astype(float)

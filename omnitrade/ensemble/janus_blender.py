@@ -108,6 +108,11 @@ class JanusBlender:
             actual_return: Realised return (decimal, e.g. 0.02 for +2%).
             conviction: Model's conviction at prediction time (0-1).
         """
+        # Reject NaN actual_return — corrupts all downstream metrics
+        if not isinstance(actual_return, (int, float)) or math.isnan(actual_return):
+            logger.warning("NaN actual_return for %s — skipping", model_name)
+            return
+
         predicted_signal = predicted_signal.upper()
 
         # Determine if directional prediction was correct
@@ -164,7 +169,7 @@ class JanusBlender:
 
         mean_ret = sum(returns) / len(returns)
         variance = sum((r - mean_ret) ** 2 for r in returns) / (len(returns) - 1)
-        std_dev = math.sqrt(variance) if variance > 0 else 0.0001
+        std_dev = math.sqrt(variance) if variance > 0 and not math.isnan(variance) else 0.0001
 
         # Annualised Sharpe-like score (daily frequency assumed)
         sharpe = (mean_ret / std_dev) * math.sqrt(252) if std_dev > 0 else 0.0
@@ -214,36 +219,221 @@ class JanusBlender:
         if not scores:
             return {}
 
-        # Softmax
-        max_score = max(scores.values())
-        exp_scores = {k: math.exp(v - max_score) for k, v in scores.items()}
+        # Softmax — filter NaN scores first
+        valid = {k: v for k, v in scores.items() if not (isinstance(v, float) and math.isnan(v))}
+        if not valid:
+            equal = 1.0 / len(scores)
+            return {k: equal for k in scores}
+        max_score = max(valid.values())
+        exp_scores = {k: math.exp(v - max_score) for k, v in valid.items()}
         total = sum(exp_scores.values())
 
         if total == 0:
-            equal = 1.0 / len(scores)
-            return {k: equal for k in scores}
+            equal = 1.0 / len(valid)
+            return {k: equal for k in valid}
 
         weights = {k: v / total for k, v in exp_scores.items()}
 
-        # Apply floor
-        for name in weights:
-            if weights[name] < self._min_weight:
-                weights[name] = self._min_weight
-
-        # Renormalise after floor
-        total = sum(weights.values())
-        weights = {k: v / total for k, v in weights.items()}
-
-        # Apply ceiling
-        for name in weights:
-            if weights[name] > self._max_weight:
-                weights[name] = self._max_weight
-
-        # Final renormalisation
-        total = sum(weights.values())
-        weights = {k: v / total for k, v in weights.items()}
+        # Iterative projection onto constrained simplex.
+        # A single floor-then-ceiling pass with renormalisation can violate
+        # both constraints simultaneously (renorm A breaks floor; renorm B
+        # breaks ceiling). Loop until convergence — typically 2-3 iterations.
+        for _ in range(10):
+            changed = False
+            for name in weights:
+                if weights[name] < self._min_weight:
+                    weights[name] = self._min_weight
+                    changed = True
+                if weights[name] > self._max_weight:
+                    weights[name] = self._max_weight
+                    changed = True
+            total = sum(weights.values())
+            if total > 0:
+                weights = {k: v / total for k, v in weights.items()}
+            if not changed:
+                break
 
         return weights
+
+    # ------------------------------------------------------------------
+    # Conviction signal decomposition (Bull/Bear)
+    # ------------------------------------------------------------------
+
+    def compute_conviction_signal(
+        self,
+        individual_predictions: Dict[str, str],
+        convictions: Optional[Dict[str, float]] = None,
+        weights: Optional[Dict[str, float]] = None,
+    ) -> Dict[str, Any]:
+        """Decompose ensemble vote into structured bull/bear conviction signals.
+
+        Breaks down directional conviction by model type (tree vs neural),
+        computes conviction asymmetry, and produces a deterministic
+        narrative assessment of why models agree or disagree.
+
+        Deterministic. No LLM calls. Designed to run in <1ms.
+
+        Args:
+            individual_predictions: ``{model_name: signal_str}``
+            convictions: Per-model confidence (0-1). Falls back to hit rate.
+            weights: Model weights. Uses calibrated weights if not provided.
+
+        Returns:
+            Dict with ``bull_case``, ``bear_case``, ``conviction_asymmetry``,
+            ``type_breakdown``, and ``narrative``.
+        """
+        if weights is None:
+            weights = self._weights
+        if not weights and individual_predictions:
+            n = len(individual_predictions)
+            weights = {name: 1.0 / n for name in individual_predictions}
+        if convictions is None:
+            convictions = {
+                name: self._accuracy.get(name, {}).get("hit_rate", 0.5)
+                for name in individual_predictions
+            }
+
+        # Decompose by model type
+        type_bull: Dict[str, float] = defaultdict(float)
+        type_bear: Dict[str, float] = defaultdict(float)
+        type_total: Dict[str, float] = defaultdict(float)
+        model_details: Dict[str, Dict[str, Any]] = {}
+
+        for model_name, signal in individual_predictions.items():
+            w = weights.get(model_name, 0.0)
+            c = convictions.get(model_name, 0.5)
+            weighted = w * c
+            mtype = self._model_types.get(model_name, "unknown")
+
+            model_details[model_name] = {
+                "type": mtype,
+                "signal": signal,
+                "weight": round(w, 4),
+                "conviction": round(c, 4),
+                "contribution": round(weighted, 4),
+            }
+
+            type_total[mtype] += weighted
+
+            if signal == _BUY:
+                type_bull[mtype] += weighted
+            elif signal == _SELL:
+                type_bear[mtype] += weighted
+
+        total_bull = sum(type_bull.values())
+        total_bear = sum(type_bear.values())
+        total_weight = sum(type_total.values())
+
+        if total_weight > 0:
+            conviction_asymmetry = (total_bull - total_bear) / total_weight
+        else:
+            conviction_asymmetry = 0.0
+
+        all_types = set(list(type_bull.keys()) + list(type_bear.keys()) + list(type_total.keys()))
+        type_breakdown: Dict[str, Dict[str, float]] = {}
+        for mtype in sorted(all_types):
+            type_breakdown[mtype] = {
+                "bull_conviction": round(type_bull.get(mtype, 0.0), 4),
+                "bear_conviction": round(type_bear.get(mtype, 0.0), 4),
+                "total_influence": round(type_total.get(mtype, 0.0), 4),
+            }
+
+        narrative = self._build_narrative(
+            total_bull, total_bear, conviction_asymmetry, type_breakdown
+        )
+
+        return {
+            "bull_case": {
+                "score": round(total_bull, 4),
+                "models": [
+                    {"model": m, "contribution": d["contribution"]}
+                    for m, d in model_details.items()
+                    if d["signal"] == _BUY
+                ],
+            },
+            "bear_case": {
+                "score": round(total_bear, 4),
+                "models": [
+                    {"model": m, "contribution": d["contribution"]}
+                    for m, d in model_details.items()
+                    if d["signal"] == _SELL
+                ],
+            },
+            "conviction_asymmetry": round(conviction_asymmetry, 4),
+            "type_breakdown": type_breakdown,
+            "narrative": narrative,
+        }
+
+    @staticmethod
+    def _build_narrative(
+        total_bull: float,
+        total_bear: float,
+        asymmetry: float,
+        type_breakdown: Dict[str, Dict[str, float]],
+    ) -> str:
+        """Build deterministic narrative from conviction signal structure."""
+        parts: List[str] = []
+
+        if abs(asymmetry) < 0.05:
+            parts.append("ENSEMBLE DEADLOCKED: bull/bear conviction near parity")
+        elif asymmetry > 0.3:
+            parts.append("STRONG BULL consensus")
+        elif asymmetry > 0.1:
+            parts.append("MODERATE BULL lean")
+        elif asymmetry < -0.3:
+            parts.append("STRONG BEAR consensus")
+        elif asymmetry < -0.1:
+            parts.append("MODERATE BEAR lean")
+        else:
+            parts.append("WEAK directional signal")
+
+        type_diffs = []
+        for mtype, scores in type_breakdown.items():
+            bull = scores["bull_conviction"]
+            bear = scores["bear_conviction"]
+            if bull > 0 and bear > 0:
+                type_diffs.append(f"{mtype} models split ({bull:.2f}B/{bear:.2f}S)")
+            elif bull > 0:
+                type_diffs.append(f"{mtype} models uniformly bullish ({bull:.2f})")
+            elif bear > 0:
+                type_diffs.append(f"{mtype} models uniformly bearish ({bear:.2f})")
+
+        if type_diffs:
+            parts.append(" | ".join(type_diffs))
+
+        tree_types = {"tree", "xgboost", "lightgbm", "random_forest", "catboost"}
+        neural_types = {"neural", "lstm", "cnn", "transformer", "dqn", "ppo"}
+
+        tree_bull = sum(
+            scores["bull_conviction"]
+            for t, scores in type_breakdown.items()
+            if t.lower() in tree_types
+        )
+        tree_bear = sum(
+            scores["bear_conviction"]
+            for t, scores in type_breakdown.items()
+            if t.lower() in tree_types
+        )
+        neural_bull = sum(
+            scores["bull_conviction"]
+            for t, scores in type_breakdown.items()
+            if t.lower() in neural_types
+        )
+        neural_bear = sum(
+            scores["bear_conviction"]
+            for t, scores in type_breakdown.items()
+            if t.lower() in neural_types
+        )
+
+        tree_direction = tree_bull - tree_bear
+        neural_direction = neural_bull - neural_bear
+
+        if tree_direction > 0.05 and neural_direction < -0.05:
+            parts.append("CROSS-TYPE CONFLICT: tree models bullish, neural models bearish")
+        elif tree_direction < -0.05 and neural_direction > 0.05:
+            parts.append("CROSS-TYPE CONFLICT: neural models bullish, tree models bearish")
+
+        return ". ".join(parts) + "."
 
     # ------------------------------------------------------------------
     # Signal blending with disagreement penalty
@@ -329,7 +519,9 @@ class JanusBlender:
             final_conviction = max(0.0, base_conviction - penalty)
             # Normalise to 0-1 range based on total possible weight
             max_possible = sum(weights.values()) if weights else 1.0
-            final_conviction = min(1.0, final_conviction / max_possible)
+            final_conviction = (
+                min(1.0, final_conviction / max_possible) if max_possible > 0 else 0.0
+            )
         else:
             max_possible = sum(weights.values()) if weights else 1.0
             final_conviction = (
@@ -351,6 +543,11 @@ class JanusBlender:
                 min(1.0, total_hold_weight / max_possible) if max_possible > 0 else 0.0
             )
 
+        # Build structured conviction signal
+        conviction_signal = self.compute_conviction_signal(
+            individual_predictions, convictions, weights
+        )
+
         return {
             "signal": direction,
             "confidence": round(final_conviction, 4),
@@ -360,6 +557,7 @@ class JanusBlender:
                 "SELL": round(bear_score, 4),
             },
             "weight_breakdown": weight_breakdown,
+            "conviction_signal": conviction_signal,
         }
 
     # ------------------------------------------------------------------
@@ -501,6 +699,9 @@ class JanusBlender:
                 "outcome_counts": {
                     k: len(v) for k, v in self._outcomes.items()
                 },
+                "outcomes": {
+                    k: v[-self._rolling_window:] for k, v in self._outcomes.items()
+                },
                 "timestamp": output["timestamp"],
             }
             with open(self._state_file, "w") as f:
@@ -519,10 +720,16 @@ class JanusBlender:
 
             self._weights = state.get("weights", {})
             self._accuracy = state.get("accuracy", {})
+            # Restore outcome history so model calibration survives restarts
+            saved_outcomes = state.get("outcomes", {})
+            if saved_outcomes:
+                from collections import defaultdict
+                self._outcomes = defaultdict(list, saved_outcomes)
 
             logger.info(
-                "JanusBlender state loaded: %d models, regime=%s",
+                "JanusBlender state loaded: %d models, %d with outcomes, regime=%s",
                 len(self._weights),
+                len(self._outcomes),
                 state.get("regime", {}).get("regime", "unknown"),
             )
         except Exception:

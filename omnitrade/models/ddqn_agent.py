@@ -66,7 +66,7 @@ class QNetwork(nn.Module):
             layers.extend(
                 [
                     nn.Linear(prev_size, h_size),
-                    nn.BatchNorm1d(h_size),
+                    nn.LayerNorm(h_size),
                     nn.ReLU(),
                     nn.Dropout(p=dropout),
                 ]
@@ -240,14 +240,15 @@ class DDQNAgent:
         self.optimizer.zero_grad()
         loss.backward()
         torch.nn.utils.clip_grad_norm_(self.policy_network.parameters(), max_norm=1.0)
-        self.optimizer.step()
 
-        # Detect NaN gradients post-step
+        # Detect NaN/Inf gradients BEFORE step — corrupted grads must not touch weights
         for name, param in self.policy_network.named_parameters():
             if param.grad is not None and (torch.isnan(param.grad).any() or torch.isinf(param.grad).any()):
-                logger.error("NaN/Inf gradient in %s — resetting optimizer", name)
+                logger.error("NaN/Inf gradient in %s — skipping batch", name)
                 self.optimizer.zero_grad()
                 return None
+
+        self.optimizer.step()
 
         return loss.item()
 
