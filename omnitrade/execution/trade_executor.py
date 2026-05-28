@@ -475,7 +475,8 @@ class TradeExecutor:
         usdt = balance.get("USDT", {}).get("total", 0)
         positions = self.get_positions()
         equity = usdt + sum(
-            p.get("base_amount", 0) * p.get("entry_price", 0) + p.get("unrealized_pnl", 0)
+            p.get("base_amount", p.get("size", p.get("contracts", 0))) * p.get("entry_price", 0)
+            + p.get("unrealized_pnl", 0)
             for p in positions
         )
 

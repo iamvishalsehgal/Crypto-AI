@@ -233,6 +233,21 @@ class BettingRiskManager:
                 risk_score=0.8,
             )
 
+        # Daily stake count and total limits
+        if self._daily_stakes_count >= self._betting.max_daily_stakes:
+            return BetValidation(
+                approved=False, adjusted_stake=0.0,
+                reason=f"Max daily stakes ({self._betting.max_daily_stakes}) reached",
+                risk_score=0.9,
+            )
+        max_daily_total = bankroll * 0.20
+        if self._daily_stake_total + stake > max_daily_total:
+            return BetValidation(
+                approved=False, adjusted_stake=0.0,
+                reason=f"Daily stake total ${self._daily_stake_total + stake:.2f} > ${max_daily_total:.2f}",
+                risk_score=0.7,
+            )
+
         return BetValidation(
             approved=True,
             adjusted_stake=stake,

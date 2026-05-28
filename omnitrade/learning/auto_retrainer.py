@@ -88,7 +88,7 @@ class AutoRetrainer:
         """
         self._trade_history.append(trade)
         model = trade.get("model_name", "unknown")
-        pnl = trade.get("pnl", 0.0)
+        pnl = trade.get("pnl", 0.0) or 0.0
         self._model_pnl[model] = self._model_pnl.get(model, 0.0) + pnl
 
         # Keep only last 500 trades
@@ -105,6 +105,7 @@ class AutoRetrainer:
         ensemble: Any = None,
         stock_models: Any = None,
         betting_model: Any = None,
+        sentiment_collector: Any = None,
     ) -> Dict[str, Any]:
         """Retrain all enabled lane models on fresh data.
 
@@ -127,6 +128,14 @@ class AutoRetrainer:
             results["lanes"]["crypto"] = self._retrain_crypto(
                 market_collector, ensemble
             )
+            # Sentiment signal model — trains on sentiment features + forward returns
+            if sentiment_collector:
+                try:
+                    results["lanes"]["sentiment_signal"] = self._retrain_sentiment(
+                        market_collector, sentiment_collector, ensemble
+                    )
+                except Exception:
+                    logger.exception("Sentiment signal retrain failed")
 
         # ── Stock retraining ───────────────────────────────────────
         if "stock" in assets and stock_collector and stock_models:
@@ -172,10 +181,16 @@ class AutoRetrainer:
                 if features.empty:
                     continue
                 features = features.dropna()
+                if features.empty:
+                    logger.warning("features empty after dropna for %s — skipping", symbol)
+                    continue
 
-                labels = self._generate_labels(features)
+                labels = self._generate_labels(features, forward_days=1)
                 if len(labels) < _MIN_TRAINING_ROWS:
                     continue
+
+                # Align features to labels (labels drops trailing forward_days rows)
+                features = features.loc[labels.index]
 
                 split = int(len(features) * 0.8)
                 X_train, X_val = features.iloc[:split], features.iloc[split:]
@@ -188,9 +203,11 @@ class AutoRetrainer:
                     from omnitrade.models.xgboost_model import XGBoostTrader
                     xgb = XGBoostTrader(self._settings)
                     xgb.train(X_train[numeric_cols], y_train, X_val[numeric_cols], y_val)
-                    xgb.save_model(str(self._models_dir / "xgboost_model"))
+                    xgb.save_model(str(self._models_dir / f"xgboost_{symbol.replace('/', '_')}"))
                     if ensemble and hasattr(ensemble, "register_model"):
-                        ensemble.register_model("xgboost", xgb, weight=1.0)
+                        existing = ensemble.get_model_weights() if hasattr(ensemble, "get_model_weights") else {}
+                        model_name = f"xgboost_{symbol}"
+                        ensemble.register_model(model_name, xgb, weight=existing.get(model_name, 1.0))
                     result["xgboost"] = "retrained"
                     logger.info("Crypto XGBoost retrained for %s", symbol)
                 except Exception as exc:
@@ -202,9 +219,11 @@ class AutoRetrainer:
                     from omnitrade.models.lightgbm_model import LightGBMTrader
                     lgb = LightGBMTrader(self._settings)
                     lgb.train(X_train[numeric_cols], y_train, X_val[numeric_cols], y_val)
-                    lgb.save_model(str(self._models_dir / "lightgbm_model"))
+                    lgb.save_model(str(self._models_dir / f"lightgbm_{symbol.replace('/', '_')}"))
                     if ensemble and hasattr(ensemble, "register_model"):
-                        ensemble.register_model("lightgbm", lgb, weight=1.0)
+                        existing = ensemble.get_model_weights() if hasattr(ensemble, "get_model_weights") else {}
+                        model_name = f"lightgbm_{symbol}"
+                        ensemble.register_model(model_name, lgb, weight=existing.get(model_name, 1.0))
                     result["lightgbm"] = "retrained"
                     logger.info("Crypto LightGBM retrained for %s", symbol)
                 except Exception as exc:
@@ -235,8 +254,12 @@ class AutoRetrainer:
                 fundamentals = collector.fetch_fundamentals(ticker)
                 features = feature_pipeline.compute_all(ohlcv, fundamentals) if feature_pipeline else ohlcv
                 features = features.dropna()
+                if features.empty:
+                    logger.warning("features empty after dropna for %s — skipping", ticker)
+                    continue
 
-                labels = self._generate_labels(features)
+                labels = self._generate_labels(features, forward_days=1)
+                features = features.loc[labels.index]
                 n = len(features)
                 split_train = int(n * 0.6)
                 split_val = int(n * 0.8)
@@ -255,15 +278,17 @@ class AutoRetrainer:
                         stock_models._models["xgboost"].save_model(
                             str(self._models_dir / "stock_xgboost_model")
                         )
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        logger.error("Failed to save stock XGBoost model: %s", exc)
+                        result[ticker] = "xgboost_save_failed"
                 if "lstm" in stock_models._models:
                     try:
                         stock_models._models["lstm"].save_model(
                             str(self._models_dir / "stock_lstm_model")
                         )
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        logger.error("Failed to save stock LSTM model: %s", exc)
+                        result[ticker] = "lstm_save_failed"
 
                 result[ticker] = {"status": "retrained", "metrics": metrics}
                 logger.info("Stock models retrained for %s", ticker)
@@ -299,12 +324,149 @@ class AutoRetrainer:
                 if len(features) < 20 or len(labels) < 20:
                     continue
 
+                # Features (current odds, multi-bookmaker) and labels (historical
+                # results) come from different datasets. They must be joined on
+                # (home_team, away_team, commence_time) or at minimum have
+                # matching lengths, otherwise ML trainers pair unrelated rows.
+                if len(features) != len(labels):
+                    logger.error(
+                        "Betting feature/label length mismatch for %s: %d vs %d",
+                        sport, len(features), len(labels),
+                    )
+                    # Attempt to align on common index values
+                    common_idx = features.index.intersection(labels.index)
+                    if len(common_idx) >= 20:
+                        features = features.loc[common_idx]
+                        labels = labels.loc[common_idx]
+                        logger.warning(
+                            "Aligned betting data on %d common rows for %s", len(common_idx), sport,
+                        )
+                    else:
+                        min_len = min(len(features), len(labels))
+                        features = features.iloc[:min_len]
+                        labels = labels.iloc[:min_len]
+                        logger.warning(
+                            "Fallback truncation for %s to %d rows — row pairing may be arbitrary", sport, min_len,
+                        )
+
                 model.train(features, labels)
                 result[sport] = "retrained"
                 logger.info("Betting model retrained for %s", sport)
             except Exception as exc:
                 logger.error("Betting retrain failed for %s: %s", sport, exc)
                 result[sport] = f"error: {exc}"
+
+        return result
+
+    def _retrain_sentiment(
+        self,
+        market_collector: Any,
+        sentiment_collector: Any,
+        ensemble: Any,
+    ) -> Dict[str, Any]:
+        """Retrain SentimentSignalModel on sentiment features + forward returns.
+
+        Gracefully skips if sentiment data is unavailable or insufficient.
+        """
+        result: Dict[str, Any] = {"status": "skipped", "reason": ""}
+        for symbol in self._settings.exchange.supported_symbols:
+            try:
+                ohlcv = market_collector.fetch_ohlcv(symbol, limit=500)
+                if ohlcv is None or len(ohlcv) < _MIN_TRAINING_ROWS:
+                    result["reason"] = f"insufficient OHLCV for {symbol}"
+                    continue
+
+                returns = ohlcv["close"].pct_change().replace([np.inf, -np.inf], np.nan).dropna()
+
+                # Collect sentiment data
+                reddit_posts = []
+                twitter_mentions = []
+                news_articles = []
+                fear_greed_data = []
+
+                try:
+                    reddit_posts = sentiment_collector.fetch_reddit_posts(limit=100)
+                except Exception:
+                    pass
+
+                try:
+                    query = f"{symbol.split('/')[0]} OR crypto"
+                    twitter_mentions = sentiment_collector.fetch_twitter_mentions(
+                        query=query, limit=100
+                    )
+                except Exception:
+                    pass
+
+                try:
+                    news_articles = sentiment_collector.fetch_news_articles(
+                        query=f"{symbol.split('/')[0]} crypto", limit=50
+                    )
+                except Exception:
+                    pass
+
+                try:
+                    import urllib.request, json
+                    url = "https://api.alternative.me/fng/?limit=10"
+                    req = urllib.request.Request(url, headers={"User-Agent": "OmniTrade/1.0"})
+                    with urllib.request.urlopen(req, timeout=10) as resp:
+                        raw = json.loads(resp.read().decode())
+                    fg_list = raw.get("data", [])
+                    fear_greed_data = [
+                        {"timestamp": e.get("timestamp", ""),
+                         "value": int(e.get("value", 0)),
+                         "classification": e.get("value_classification", "")}
+                        for e in fg_list
+                    ]
+                except Exception:
+                    pass
+
+                if not any([reddit_posts, twitter_mentions, news_articles, fear_greed_data]):
+                    result["reason"] = "no sentiment data available"
+                    continue
+
+                # Compute sentiment features
+                try:
+                    from omnitrade.features.sentiment_features import SentimentFeatures
+                    sf = SentimentFeatures(self._settings)
+                    features = sf.compute_all(
+                        reddit_posts, twitter_mentions, news_articles, fear_greed_data
+                    )
+                except Exception:
+                    result["reason"] = "feature computation failed"
+                    continue
+
+                if features.empty or len(features) < 20:
+                    result["reason"] = f"insufficient features ({len(features)} rows)"
+                    continue
+
+                # Train sentiment signal model
+                from omnitrade.models.sentiment_signal_model import SentimentSignalModel
+                model = SentimentSignalModel()
+                train_result = model.train(features, returns)
+                if train_result.get("status") != "trained":
+                    result["reason"] = f"training skipped: {train_result}"
+                    continue
+
+                model._save()
+                if ensemble and hasattr(ensemble, "register_model"):
+                    existing = ensemble.get_model_weights() if hasattr(ensemble, "get_model_weights") else {}
+                    ensemble.register_model("sentiment_signal", model, weight=existing.get("sentiment_signal", 0.5))
+                result = {
+                    "status": "retrained",
+                    "symbol": symbol,
+                    "rows": train_result.get("rows", 0),
+                    "test_accuracy": train_result.get("test_accuracy", 0),
+                }
+                logger.info(
+                    "SentimentSignalModel retrained: %d rows, acc=%.4f",
+                    train_result.get("rows", 0),
+                    train_result.get("test_accuracy", 0),
+                )
+                break  # One symbol is enough — model is symbol-agnostic
+
+            except Exception as exc:
+                logger.error("Sentiment retrain failed for %s: %s", symbol, exc)
+                result = {"status": "error", "reason": str(exc)}
 
         return result
 
@@ -327,14 +489,22 @@ class AutoRetrainer:
         # Softmax-style weighting: profitable models get higher weight
         pnls = np.array([pnl for _, pnl in models])
         pnl_range = pnls.max() - pnls.min()
-        if pnl_range < 0.01:
+
+        if pnls.max() <= 0:
+            # All models losing money — equal weight (don't amplify losers)
+            w = 1.0 / len(models)
+            for name, _ in models:
+                weights[name] = round(w, 3)
+            logger.warning("All models have negative PnL — equal weighting applied")
+        elif pnl_range < 0.01:
             # All models similar — equal weight
             w = 1.0 / len(models)
             for name, _ in models:
                 weights[name] = round(w, 3)
         else:
             shifted = pnls - pnls.min()
-            exp_pnl = np.exp(shifted / (pnl_range + 1.0))
+            temp = max(pnl_range, 0.01)
+            exp_pnl = np.exp(shifted / temp)
             total = exp_pnl.sum()
             for (name, _), e in zip(models, exp_pnl):
                 weights[name] = round(float(e / total), 3)
@@ -365,17 +535,27 @@ class AutoRetrainer:
         Threshold defaults to ``settings.trading.label_threshold`` (2%),
         aligned with the take-profit target to filter out noise that
         would be consumed by fees + slippage.
+
+        Drops the last ``forward_days`` rows to prevent look-ahead bias:
+        labels at the boundary would peek into validation data, and the
+        trailing rows have meaningless HOLD(0) labels.
         """
         thresh = threshold if threshold is not None else self._settings.trading.label_threshold
         close = features["close"].values
         labels = np.zeros(len(close), dtype=int)
         for i in range(len(close) - forward_days):
+            if close[i] <= 1e-10:
+                continue  # guard against zero/negative close
             fwd_return = (close[i + forward_days] - close[i]) / close[i]
             if fwd_return > thresh:
                 labels[i] = 1
             elif fwd_return < -thresh:
                 labels[i] = -1
-        return pd.Series(labels, index=features.index)
+        series = pd.Series(labels, index=features.index)
+        # Drop trailing rows that have no valid forward return
+        if forward_days > 0 and len(series) > forward_days:
+            series = series.iloc[:-forward_days]
+        return series
 
     @staticmethod
     def _generate_betting_labels(
@@ -403,6 +583,7 @@ class AutoRetrainer:
 
     def _save_retrain_state(self, results: Dict[str, Any]) -> None:
         """Persist retraining state for cross-session continuity."""
+        import tempfile
         state_file = self._models_dir / "retrain_state.json"
         state = {
             "last_retrain": self._last_retrain,
@@ -411,7 +592,9 @@ class AutoRetrainer:
             "last_result": results,
         }
         try:
-            state_file.write_text(json.dumps(state, indent=2, default=str))
+            tmp_path = state_file.with_suffix(".tmp")
+            tmp_path.write_text(json.dumps(state, indent=2, default=str))
+            tmp_path.replace(state_file)
         except Exception as exc:
             logger.warning("Failed to save retrain state: %s", exc)
 
