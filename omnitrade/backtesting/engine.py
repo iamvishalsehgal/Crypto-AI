@@ -227,6 +227,9 @@ class BacktestEngine:
             data_copy = data_copy.set_index("timestamp")
 
         close_raw = data_copy["close"].values.astype(float)
+        if len(close_raw) < 2 or np.any(~np.isfinite(close_raw)):
+            logger.warning("Monte Carlo requires >=2 finite close prices; returning empty result")
+            return self._empty_result()
         sim_returns: List[float] = []
         sim_sharpes: List[float] = []
         sim_max_dds: List[float] = []
@@ -508,8 +511,16 @@ class BacktestEngine:
                 self._position -= sell_amount
                 if self._position == 0:
                     self._entry_price = 0.0
-                amount = sell_amount
-                fee = adjusted_fee
+                # Excess: flip to short (same treatment as buy covering short + opening long)
+                excess = amount - sell_amount
+                if excess > 0 and self._position == 0:
+                    self._entry_price = adjusted_price
+                    self._position -= excess
+                    self._balance += excess * adjusted_price - abs(excess * self._transaction_fee * price)
+                    fee = adjusted_fee + abs(excess * self._transaction_fee * price)
+                else:
+                    amount = sell_amount
+                    fee = adjusted_fee
             else:
                 return None
 

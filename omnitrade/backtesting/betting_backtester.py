@@ -156,7 +156,7 @@ class BettingBacktester:
                     "No historical scores available — skipping betting model training "
                     "(random labels would produce noise)"
                 )
-                return  # Skip training entirely, model stays untrained
+                return BettingBacktestResult(initial_bankroll=self._initial_bankroll, final_bankroll=self._initial_bankroll)
             self._model.train(train_features, outcomes)
 
         # Run simulation on test data

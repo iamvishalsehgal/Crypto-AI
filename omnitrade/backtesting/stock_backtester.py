@@ -259,7 +259,7 @@ class StockBacktester:
             try:
                 row_df = features.iloc[[i]]
                 row_df = row_df.replace([np.inf, -np.inf], np.nan)
-                clean = row_df[numeric_cols].ffill().bfill().fillna(0)
+                clean = row_df[numeric_cols].ffill().fillna(0)
                 if clean.empty or len(clean.columns) < n_expected:
                     signals[i] = None
                     continue
