@@ -435,6 +435,15 @@ class MarketDataCollector:
             )
             df.loc[neg_vol, "volume"] = 0.0
 
+        # --- volume NaN/Inf ---
+        bad_vol = df["volume"].isna() | np.isinf(df["volume"])
+        n_bad_vol = int(bad_vol.sum())
+        if n_bad_vol:
+            logger.warning(
+                "%s: zeroed %d NaN/Inf volume value(s)", symbol, n_bad_vol
+            )
+            df.loc[bad_vol, "volume"] = 0.0
+
         # --- gap detection (warn only) ---
         if len(df) >= 2:
             diffs = df["timestamp"].diff().dropna()

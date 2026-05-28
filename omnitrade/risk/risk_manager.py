@@ -174,6 +174,7 @@ class RiskManager:
         risk_per_trade: Optional[float] = None,
         entry_price: Optional[float] = None,
         stop_price: Optional[float] = None,
+        side: str = "long",
     ) -> float:
         """Calculate optimal position size.
 
@@ -187,6 +188,7 @@ class RiskManager:
                 ``stop_loss``).
             entry_price: Planned entry price.
             stop_price: Planned stop-loss price.
+            side: ``"long"`` or ``"short"`` — determines stop validation.
 
         Returns:
             Position size in quote currency.
@@ -195,15 +197,21 @@ class RiskManager:
 
         if entry_price and stop_price and entry_price != stop_price:
             # Validate stop is on the correct side
-            if stop_price >= entry_price:
+            if side == "long" and stop_price >= entry_price:
                 logger.warning(
                     "Stop price %.2f >= entry %.2f — ignoring for long sizing",
                     stop_price, entry_price,
                 )
                 size = portfolio_value * self.max_position_size
+            elif side == "short" and stop_price <= entry_price:
+                logger.warning(
+                    "Stop price %.2f <= entry %.2f — ignoring for short sizing",
+                    stop_price, entry_price,
+                )
+                size = portfolio_value * self.max_position_size
             else:
                 risk_amount = portfolio_value * risk_frac
-                price_risk = (entry_price - stop_price) / entry_price
+                price_risk = abs(entry_price - stop_price) / entry_price
                 size = risk_amount / price_risk if price_risk > 0 else 0.0
         else:
             size = portfolio_value * self.max_position_size

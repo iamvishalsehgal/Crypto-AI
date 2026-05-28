@@ -133,8 +133,6 @@ class OnChainCollector:
         self,
         min_value_usd: Optional[float] = None,
     ) -> List[Dict[str, Any]]:
-        if min_value_usd is None:
-            min_value_usd = self._settings.onchain.whale_min_value_usd
         """Return recent large-value transfers on Ethereum.
 
         Uses the Alchemy ``alchemy_getAssetTransfers`` JSON-RPC method.
@@ -146,6 +144,8 @@ class OnChainCollector:
         min_value_usd:
             Minimum USD-equivalent value to qualify as a *whale* transfer.
         """
+        if min_value_usd is None:
+            min_value_usd = self._settings.onchain.whale_min_value_usd
         cache_key = f"whale_transfers:{min_value_usd}"
         cached = self._cache.get(cache_key)
         if cached is not None:
@@ -264,10 +264,14 @@ class OnChainCollector:
                     resp.raise_for_status()
                     fee_data = await resp.json()
 
-                gas_price_wei = int(gas_data.get("result", "0x0"), 16)
-                result["standard"] = round(gas_price_wei / 1e9, 2)
+                gas_result = gas_data.get("result")
+                if gas_result is None:
+                    logger.warning("Alchemy gasPrice returned null result")
+                else:
+                    gas_price_wei = int(gas_result, 16)
+                    result["standard"] = round(gas_price_wei / 1e9, 2)
 
-                fee_result = fee_data.get("result", {})
+                fee_result = fee_data.get("result") or {}
                 base_fees = fee_result.get("baseFeePerGas", [])
                 if base_fees:
                     result["base_fee"] = round(
@@ -283,8 +287,8 @@ class OnChainCollector:
             except Exception:
                 logger.exception("Failed to fetch gas fees via Alchemy")
 
-        # Fallback: Etherscan gas oracle
-        elif self._etherscan_key:
+        # Fallback: Etherscan gas oracle (separate if — runs when Alchemy fails or missing key)
+        if not result["standard"] and self._etherscan_key:
             try:
                 params = {
                     "module": "gastracker",
@@ -430,7 +434,7 @@ class OnChainCollector:
             "method": "alchemy_getAssetTransfers",
             "params": [
                 {
-                    "fromBlock": "latest",
+                    "fromBlock": "0x0",
                     "toBlock": "latest",
                     "category": ["external", "erc20"],
                     "withMetadata": True,
@@ -483,7 +487,7 @@ class OnChainCollector:
         params = {
             "module": "account",
             "action": "txlist",
-            "address": "0x0000000000000000000000000000000000000000",
+            "address": "0x0000000000000000000000000000000000000000",  # BUG: burn address — no whale list available
             "startblock": 0,
             "endblock": 99999999,
             "page": 1,
@@ -491,6 +495,9 @@ class OnChainCollector:
             "sort": "desc",
             "apikey": self._etherscan_key,
         }
+
+        logger.warning("Whale Etherscan using burn address — returning empty (no whale address list configured)")
+        return []  # dead path until proper whale address list is configured
 
         transfers: List[Dict[str, Any]] = []
         try:

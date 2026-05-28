@@ -41,6 +41,9 @@ class StockBacktester:
     ) -> None:
         self._settings = settings
         self._initial_balance = initial_balance
+        # NOTE: position sizes below use _initial_balance as static reference.
+        # Dynamic portfolio-aware sizing (fraction-of-current-equity) requires
+        # engine-level support for passing running capital to signal generators.
         self._engine = BacktestEngine(settings, initial_balance)
 
         from omnitrade.data.collectors.stock_data import StockDataCollector
@@ -96,8 +99,8 @@ class StockBacktester:
         train_data = features.iloc[:split_idx]
         test_data = features.iloc[split_idx:]
 
-        # Generate labels from forward returns
-        labels = self._generate_labels(features)
+        # Generate labels from forward returns — cap at train boundary to prevent look-ahead
+        labels = self._generate_labels(features, max_idx=split_idx)
         train_labels = labels.iloc[:split_idx]
 
         # Create and train models on in-sample portion
@@ -138,12 +141,13 @@ class StockBacktester:
         window_results: List[Dict] = []
         start = 0
 
-        labels = self._generate_labels(features)
-
         while start + train_window + test_window <= len(features):
             train = features.iloc[start:start + train_window]
             test = features.iloc[start + train_window:start + train_window + test_window]
-            train_labels = labels.iloc[start:start + train_window]
+            # Per-window labels with max_idx to prevent look-ahead into test
+            labels = self._generate_labels(features.iloc[start:start + train_window + test_window],
+                                           max_idx=train_window)
+            train_labels = labels.iloc[:train_window]
 
             self._model_factory.create_all()
             self._model_factory.train_all(train, train_labels)
@@ -195,16 +199,23 @@ class StockBacktester:
         features: pd.DataFrame,
         forward_days: int = 3,
         threshold: float = 0.02,
+        max_idx: Optional[int] = None,
     ) -> pd.Series:
         """Generate BUY/SELL/HOLD labels from forward returns.
 
         -3-day forward return > threshold → BUY (1)
         -3-day forward return < -threshold → SELL (-1)
         -Otherwise → HOLD (0)
+
+        If *max_idx* is provided, labels whose forward window would
+        cross *max_idx* are set to HOLD (0) to prevent look-ahead.
         """
         close = features["close"].values
         labels = np.zeros(len(close), dtype=int)
+        limit = max_idx if max_idx is not None else len(close)
         for i in range(len(close) - forward_days):
+            if i + forward_days >= limit:
+                continue  # Would peek beyond training boundary
             fwd_return = (close[i + forward_days] - close[i]) / close[i]
             if fwd_return > threshold:
                 labels[i] = 1
@@ -248,7 +259,7 @@ class StockBacktester:
             try:
                 row_df = features.iloc[[i]]
                 row_df = row_df.replace([np.inf, -np.inf], np.nan)
-                clean = row_df[numeric_cols].dropna(axis=1)
+                clean = row_df[numeric_cols].ffill().bfill().fillna(0)
                 if clean.empty or len(clean.columns) < n_expected:
                     signals[i] = None
                     continue

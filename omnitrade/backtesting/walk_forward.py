@@ -351,8 +351,9 @@ class WalkForwardValidator:
         embargo gap between training and testing periods.
 
         The dataset is partitioned into *n_windows* consecutive segments.
-        Within each segment the first ``train_ratio`` fraction of rows is
-        the training set and the remainder is the test set.
+        Within each segment the first ``train_ratio`` fraction of
+        *(window_size - embargo_periods)* rows is the training set and the
+        remainder (minus embargo) is the test set.
 
         An *embargo* gap of ``embargo_periods`` bars is inserted between
         the end of the training set and the start of the test set.  This

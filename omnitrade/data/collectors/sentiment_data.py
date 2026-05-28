@@ -465,10 +465,16 @@ class SentimentCollector:
     @staticmethod
     def _score_text_keyword(text: str) -> float:
         """Keyword-based sentiment scorer (fallback when VADER unavailable)."""
-        words = set(text.split())
+        text_lower = text.lower()
+        words = set(text_lower.split())
 
         bull_hits = sum(1 for w in words if w in _BULLISH_KEYWORDS)
         bear_hits = sum(1 for w in words if w in _BEARISH_KEYWORDS)
+
+        # Substring match for stem-only keywords (e.g., "liquidat" → "liquidation")
+        for stem in ("liquidat", "capitulat"):
+            if stem in text_lower and stem not in words:
+                bear_hits += 1
 
         total_hits = bull_hits + bear_hits
         if total_hits == 0:
