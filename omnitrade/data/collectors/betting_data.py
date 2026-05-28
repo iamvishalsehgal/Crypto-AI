@@ -92,12 +92,15 @@ class BettingDataCollector:
                 },
                 timeout=15,
             )
+            if resp.status_code == 429:
+                logger.error("Odds API rate limit (429) for %s — quota exhausted, back off", sport_key)
+                return pd.DataFrame()
             resp.raise_for_status()
             data = resp.json()
             remaining = resp.headers.get("x-requests-remaining", "?")
             logger.info("Fetched odds for %s (%s requests remaining)", sport_key, remaining)
         except requests.RequestException as exc:
-            logger.error("Odds API failed for %s: %s", sport_key, exc)
+            logger.error("Odds API failed for %s: %s", sport_key, type(exc).__name__)
             return pd.DataFrame()
 
         if not data:
@@ -134,6 +137,8 @@ class BettingDataCollector:
                             row["away_odds"] = price
                         elif name.lower() == "draw":
                             row["draw_odds"] = price
+                        else:
+                            logger.debug("Unmatched outcome '%s' for match %s vs %s", name, home, away)
                     rows.append(row)
 
         if not rows:
@@ -200,7 +205,7 @@ class BettingDataCollector:
                         self._cache[cache_key] = {"ts": time.time(), "data": df}
                         return df
             except requests.RequestException as exc:
-                logger.warning("Odds API history failed: %s — using ESPN fallback", exc)
+                logger.warning("Odds API history failed: %s — using ESPN fallback", type(exc).__name__)
 
         # ── ESPN fallback (real scores, free, no API key) ─────────
         df = self._fetch_historical_espn(sport_key, days_back)
@@ -211,13 +216,14 @@ class BettingDataCollector:
     def _parse_odds_history(data: list) -> pd.DataFrame:
         rows = []
         for entry in data:
+            scores = entry.get("scores") or {}
             rows.append({
                 "match_id": entry.get("id", ""),
                 "home_team": entry.get("home_team", ""),
                 "away_team": entry.get("away_team", ""),
                 "commence_time": entry.get("commence_time", ""),
-                "home_score": entry.get("scores", {}).get("home", None),
-                "away_score": entry.get("scores", {}).get("away", None),
+                "home_score": scores.get("home", None),
+                "away_score": scores.get("away", None),
                 "completed": entry.get("completed", False),
             })
         return pd.DataFrame(rows)
@@ -244,9 +250,12 @@ class BettingDataCollector:
 
         all_games: List[Dict[str, Any]] = []
         seen_matches: set = set()
+        successes = 0
+        failures = 0
 
         for offset in range(0, days_back, interval):
-            date_str = pd.Timestamp(today - pd.Timedelta(days=offset)).strftime("%Y%m%d")
+            target_date = today - pd.Timedelta(days=offset)
+            date_str = pd.Timestamp(target_date).strftime("%Y%m%d")
             try:
                 url = f"{_ESPN_API_BASE}/{espn_path}/scoreboard"
                 resp = requests.get(
@@ -254,6 +263,8 @@ class BettingDataCollector:
                 )
                 time.sleep(0.05)  # Be polite to ESPN's servers
                 if resp.status_code != 200:
+                    failures += 1
+                    logger.debug("ESPN %s %s returned HTTP %d", sport_key, date_str, resp.status_code)
                     continue
                 data = resp.json()
                 day_games = self._parse_espn_scoreboard(data, date_str)
@@ -262,12 +273,23 @@ class BettingDataCollector:
                     if mid and mid not in seen_matches:
                         seen_matches.add(mid)
                         all_games.append(g)
+                successes += 1
             except Exception:
+                failures += 1
+                logger.warning("ESPN fetch failed for %s on %s", sport_key, date_str, exc_info=True)
                 continue
 
         if not all_games:
-            logger.warning("ESPN returned no historical games for %s (%d day lookback)", sport_key, days_back)
+            logger.warning(
+                "ESPN returned no historical games for %s (%d day lookback, %d successes, %d failures)",
+                sport_key, days_back, successes, failures,
+            )
             return pd.DataFrame()
+
+        logger.info(
+            "ESPN: %d historical games for %s over %d days (%d/%d fetches succeeded)",
+            len(all_games), sport_key, days_back, successes, successes + failures,
+        )
 
         df = pd.DataFrame(all_games)
         df["commence_time"] = pd.to_datetime(df["commence_time"], errors="coerce")
@@ -282,7 +304,10 @@ class BettingDataCollector:
     def _parse_espn_scoreboard(data: dict, date_str: str) -> List[Dict[str, Any]]:
         games = []
         for event in data.get("events", []):
-            comps = event.get("competitions", [{}])[0]
+            competitions = event.get("competitions")
+            if not competitions:
+                continue
+            comps = competitions[0]
             competitors = comps.get("competitors", [])
             status = comps.get("status", {})
 
@@ -294,12 +319,13 @@ class BettingDataCollector:
             home = away = None
             home_score = away_score = None
             for t in competitors:
-                if t.get("homeAway") == "home":
+                role = t.get("homeAway", "")
+                if role == "home":
                     home = t.get("team", {}).get("displayName", "")
-                    home_score = int(t.get("score", 0)) if t.get("score") else None
-                else:
+                    home_score = int(t.get("score", 0)) if t.get("score") is not None else None
+                elif role == "away":
                     away = t.get("team", {}).get("displayName", "")
-                    away_score = int(t.get("score", 0)) if t.get("score") else None
+                    away_score = int(t.get("score", 0)) if t.get("score") is not None else None
 
             if not home or not away:
                 continue
@@ -323,6 +349,7 @@ class BettingDataCollector:
 
     def fetch_live_scores(self, sport_key: str) -> pd.DataFrame:
         if not self.has_api_key:
+            logger.warning("No Odds API key — cannot fetch live scores for %s", sport_key)
             return pd.DataFrame()
         try:
             url = f"{_ODDS_API_BASE}/sports/{sport_key}/scores"
@@ -334,7 +361,7 @@ class BettingDataCollector:
             resp.raise_for_status()
             data = resp.json()
         except requests.RequestException as exc:
-            logger.error("Live scores failed for %s: %s", sport_key, exc)
+            logger.error("Live scores failed for %s: %s", type(exc).__name__)
             return pd.DataFrame()
 
         if not data:
@@ -342,7 +369,7 @@ class BettingDataCollector:
 
         rows = []
         for match in data:
-            scores = match.get("scores", {})
+            scores = match.get("scores") or {}
             rows.append({
                 "match_id": match.get("id", ""),
                 "home_team": match.get("home_team", ""),
@@ -383,10 +410,21 @@ class BettingDataCollector:
         return df
 
     def compute_implied_probabilities(self, odds_df: pd.DataFrame) -> pd.DataFrame:
-        """Convert odds to probabilities and remove the overround margin."""
+        """Convert odds to probabilities and remove the overround margin.
+
+        Only applies margin removal to DataFrames that still have raw odds
+        columns, preventing double-normalization if called on processed data.
+        """
+        if odds_df.empty:
+            return odds_df
+
+        # Guard against double-normalization: if odds columns are missing
+        # (already processed), return as-is with a warning.
+        if "home_odds" not in odds_df.columns:
+            logger.warning("compute_implied_probabilities called on already-processed data — returning as-is")
+            return odds_df
+
         df = self._add_implied_probabilities(odds_df)
-        if df.empty:
-            return df
 
         total = df["implied_home_pct"] + df["implied_away_pct"]
         has_draw = (df["draw_odds"] > 0).any()

@@ -65,8 +65,8 @@ class TradingSettings(BaseSettings):
     max_position_size: float = Field(
         default=0.10, description="Maximum fraction of portfolio per position"
     )
-    stop_loss: float = Field(default=0.02, description="Stop-loss percentage")
-    take_profit: float = Field(default=0.04, description="Take-profit percentage")
+    stop_loss: float = Field(default=0.02, description="Stop-loss fraction of portfolio")
+    take_profit: float = Field(default=0.04, description="Take-profit fraction of portfolio")
     max_daily_drawdown: float = Field(
         default=0.05, description="Maximum allowed daily drawdown fraction"
     )
@@ -76,6 +76,10 @@ class TradingSettings(BaseSettings):
         description="Minimum forward return (absolute) to label BUY/SELL. "
                     "Must exceed round-trip costs (fees+slippage ~0.3%). "
                     "Aligns with take_profit target — set to 0.5× take_profit minimum.",
+    )
+    initial_paper_balance: float = Field(
+        default=10_000,
+        description="Starting paper-trading balance. Overridden by status.json on restart.",
     )
     min_confidence: float = Field(
         default=0.65,
@@ -167,6 +171,7 @@ class ModelSettings(BaseSettings):
     # LSTM
     lstm_units: int = Field(default=128, description="Hidden units per LSTM layer")
     lstm_layers: int = Field(default=2, description="Number of stacked LSTM layers")
+    lstm_learning_rate: float = Field(default=1e-3, description="LSTM optimiser learning rate")
 
     # Double DQN
     ddqn_learning_rate: float = Field(default=0.001, description="DDQN optimiser learning rate")
@@ -574,6 +579,13 @@ class Settings(BaseSettings):
                 errors.append(
                     f"{name} must be between {lo} and {hi}, got {value}"
                 )
+
+        # Cross-field validation
+        if self.trading.stop_loss >= self.trading.take_profit:
+            errors.append(
+                f"TRADING_STOP_LOSS ({self.trading.stop_loss}) must be "
+                f"less than TRADING_TAKE_PROFIT ({self.trading.take_profit})"
+            )
 
         # ── 5. Asset types must be valid ────────────────────────────────
         valid_types = {"crypto", "stock", "bet"}

@@ -53,12 +53,16 @@ class UnifiedSignal:
     price: float = 0.0
     metadata: Dict[str, Any] = field(default_factory=dict)
 
-    @property
-    def is_actionable(self) -> bool:
-        """Return ``True`` if the signal warrants execution."""
+    def is_actionable(self, min_confidence: float = 0.5) -> bool:
+        """Return ``True`` if the signal warrants execution.
+
+        Args:
+            min_confidence: Minimum confidence threshold (default 0.5).
+                Use ``settings.trading.min_confidence`` for the configured value.
+        """
         if self.side in (HOLD, PASS):
             return False
-        return self.confidence >= 0.5
+        return self.confidence >= min_confidence
 
 
 @dataclass

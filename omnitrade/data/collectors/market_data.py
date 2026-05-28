@@ -13,6 +13,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 import ccxt
 import ccxt.pro as ccxtpro
+import numpy as np
 import pandas as pd
 
 from omnitrade.config.settings import Settings
@@ -246,6 +247,7 @@ class MarketDataCollector:
             raise
         finally:
             await exchange.close()
+            self._ws_exchange = None  # force re-creation on next use
 
     async def watch_ohlcv(
         self,
@@ -267,6 +269,8 @@ class MarketDataCollector:
             return pd.DataFrame(columns=_OHLCV_COLUMNS)
 
         df = pd.DataFrame(candles, columns=_OHLCV_COLUMNS)
+        # Drop rows with NaN in any OHLCV field — websocket data can have gaps
+        df = df.dropna(subset=["open", "high", "low", "close", "volume"])
         df["timestamp"] = pd.to_datetime(df["timestamp"], unit="ms", utc=True)
         if len(df) > limit:
             df = df.tail(limit)
@@ -366,6 +370,16 @@ class MarketDataCollector:
                 self._ws_exchange.set_sandbox_mode(True)
         return self._ws_exchange
 
+    async def close_ws_exchange(self) -> None:
+        """Close and reset the websocket exchange to allow clean reconnection."""
+        if self._ws_exchange is not None:
+            try:
+                await self._ws_exchange.close()
+            except Exception as exc:
+                logger.warning("Error closing websocket exchange: %s", type(exc).__name__)
+            self._ws_exchange = None
+            logger.info("Websocket exchange closed and reset")
+
     # --------------------------------------------------------------------- #
     # Data validation
     # --------------------------------------------------------------------- #
@@ -397,10 +411,13 @@ class MarketDataCollector:
             df = df.sort_values("timestamp").reset_index(drop=True)
 
         # --- price sanity ---
+        ohlc_cols = ["open", "high", "low", "close"]
         bad_price = (
             (df["high"] < df["low"])
             | (df["open"] < 0)
             | (df["close"] < 0)
+            | df[ohlc_cols].isna().any(axis=1)
+            | np.isinf(df[ohlc_cols]).any(axis=1)
         )
         n_bad = int(bad_price.sum())
         if n_bad:

@@ -220,7 +220,12 @@ class WebScraper:
             # The index page displays the value in a prominent div
             value_div = soup.find("div", class_="fng-circle")
             if value_div:
-                result["value"] = int(value_div.get_text(strip=True))
+                text = value_div.get_text(strip=True)
+                if text:
+                    try:
+                        result["value"] = int(text)
+                    except (ValueError, TypeError):
+                        logger.warning("FNG HTML value not parseable: %r", text)
 
             # Classification is usually in a nearby element
             class_el = soup.find("div", class_="status")
@@ -375,9 +380,8 @@ class WebScraper:
 
                 event_title = title_el.get_text(strip=True) if title_el else ""
                 event_date = (
-                    date_el.get_text(strip=True)
-                    if date_el
-                    else date_el.get("datetime", "") if date_el else ""
+                    (date_el.get_text(strip=True) or date_el.get("datetime", "") or "")
+                    if date_el else ""
                 )
                 description = desc_el.get_text(strip=True) if desc_el else ""
                 coins = coins_el.get_text(strip=True) if coins_el else ""

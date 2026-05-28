@@ -61,69 +61,107 @@ class TechnicalFeatures:
         self._validate_ohlcv(df)
         result = df.copy()
 
+        indicators_succeeded = 0
+        indicators_total = 11
+
         try:
             result["rsi"] = self.compute_rsi(df)
+            indicators_succeeded += 1
         except Exception as exc:
             logger.warning("RSI computation failed: %s", exc)
 
         try:
             macd_df = self.compute_macd(df)
             result = pd.concat([result, macd_df], axis=1)
+            indicators_succeeded += 1
         except Exception as exc:
             logger.warning("MACD computation failed: %s", exc)
 
         try:
             bb_df = self.compute_bollinger_bands(df)
             result = pd.concat([result, bb_df], axis=1)
+            indicators_succeeded += 1
         except Exception as exc:
             logger.warning("Bollinger Bands computation failed: %s", exc)
 
         try:
             ema_df = self.compute_ema(df)
             result = pd.concat([result, ema_df], axis=1)
+            indicators_succeeded += 1
         except Exception as exc:
             logger.warning("EMA computation failed: %s", exc)
 
         try:
             result["atr"] = self.compute_atr(df)
+            indicators_succeeded += 1
         except Exception as exc:
             logger.warning("ATR computation failed: %s", exc)
 
         try:
             result["obv"] = self.compute_obv(df)
+            indicators_succeeded += 1
         except Exception as exc:
             logger.warning("OBV computation failed: %s", exc)
 
         try:
             result["vwap"] = self.compute_vwap(df)
+            indicators_succeeded += 1
         except Exception as exc:
             logger.warning("VWAP computation failed: %s", exc)
 
         try:
             stoch_df = self.compute_stochastic(df)
             result = pd.concat([result, stoch_df], axis=1)
+            indicators_succeeded += 1
         except Exception as exc:
             logger.warning("Stochastic computation failed: %s", exc)
 
         try:
             result["adx"] = self.compute_adx(df)
+            indicators_succeeded += 1
         except Exception as exc:
             logger.warning("ADX computation failed: %s", exc)
 
         try:
             ichi_df = self.compute_ichimoku(df)
             result = pd.concat([result, ichi_df], axis=1)
+            indicators_succeeded += 1
         except Exception as exc:
             logger.warning("Ichimoku computation failed: %s", exc)
 
         try:
             fib_df = self.compute_fibonacci_levels(df)
             result = pd.concat([result, fib_df], axis=1)
+            indicators_succeeded += 1
         except Exception as exc:
             logger.warning("Fibonacci computation failed: %s", exc)
 
+        if indicators_succeeded == 0:
+            raise RuntimeError(
+                f"All {indicators_total} technical indicators failed"
+            )
+
+        # Post-process: replace Inf with NaN, then forward-fill any remaining NaN
+        indicator_cols = [c for c in result.columns if c not in df.columns]
+        result[indicator_cols] = result[indicator_cols].replace([np.inf, -np.inf], np.nan)
+        nan_count = result[indicator_cols].isna().sum().sum()
+        if nan_count > 0:
+            # Forward-fill only — bfill() introduces look-ahead bias in backtesting.
+            result[indicator_cols] = result[indicator_cols].ffill()
+            # Drop rows where warmup NaNs persist (e.g., start of backtest)
+            all_nan = result[indicator_cols].isna().all(axis=1)
+            if all_nan.any():
+                result = result.loc[~all_nan]
+                logger.warning("Dropped %d rows with all-NaN indicators (warmup period)", all_nan.sum())
+            logger.warning(
+                "Technical features: replaced Inf and forward-filled %d NaN values "
+                "in indicator columns",
+                nan_count,
+            )
+
         logger.info(
-            "Technical features computed: %d indicators added",
+            "Technical features computed: %d/%d indicators, %d columns added",
+            indicators_succeeded, indicators_total,
             result.shape[1] - df.shape[1],
         )
         return result
@@ -156,8 +194,12 @@ class TechnicalFeatures:
         avg_gain = gain.ewm(alpha=1.0 / period, min_periods=period, adjust=False).mean()
         avg_loss = loss.ewm(alpha=1.0 / period, min_periods=period, adjust=False).mean()
 
-        rs = avg_gain / avg_loss.replace(0, np.nan)
+        avg_loss_safe = avg_loss.mask(avg_loss == 0, 1e-10)
+        rs = avg_gain / avg_loss_safe
         rsi = 100.0 - (100.0 / (1.0 + rs))
+        # When both avg_gain and avg_loss are 0 (flat market), RSI is undefined — use 50 (neutral)
+        rsi = rsi.mask((avg_loss == 0) & (avg_gain == 0), 50.0)
+        rsi = rsi.mask((avg_loss == 0) & (avg_gain > 0), 100.0)
         return rsi.rename("rsi")
 
     # ------------------------------------------------------------------
@@ -241,9 +283,11 @@ class TechnicalFeatures:
         upper = middle + std * rolling_std
         lower = middle - std * rolling_std
 
-        bandwidth = (upper - lower) / middle
+        middle_safe = middle.mask(middle == 0, 1e-10)
+        bandwidth = (upper - lower) / middle_safe
         band_range = upper - lower
-        percent_b = (close - lower) / band_range.replace(0, np.nan)
+        band_range = band_range.mask(band_range == 0, 1e-10)
+        percent_b = (close - lower) / band_range
 
         return pd.DataFrame(
             {
@@ -351,23 +395,37 @@ class TechnicalFeatures:
     # ------------------------------------------------------------------
     # VWAP
     # ------------------------------------------------------------------
-    def compute_vwap(self, df: pd.DataFrame) -> pd.Series:
-        """Volume-Weighted Average Price (cumulative).
+    def compute_vwap(self, df: pd.DataFrame, reset_daily: bool = True) -> pd.Series:
+        """Volume-Weighted Average Price.
+
+        When *reset_daily* is True (default), VWAP resets at each calendar
+        day boundary.  Otherwise a single running cumulative VWAP is
+        computed across the entire DataFrame.
 
         Parameters
         ----------
         df : pd.DataFrame
             OHLCV DataFrame.
+        reset_daily : bool
+            If True, compute a fresh VWAP per calendar day.
 
         Returns
         -------
         pd.Series
-            Running VWAP from the start of the DataFrame.
+            VWAP values.
         """
         self._validate_ohlcv(df)
         typical_price = (df["high"] + df["low"] + df["close"]) / 3.0
-        cum_tp_vol = (typical_price * df["volume"]).cumsum()
-        cum_vol = df["volume"].cumsum().replace(0, np.nan)
+        tp_vol = typical_price * df["volume"]
+
+        if reset_daily and isinstance(df.index, pd.DatetimeIndex):
+            date = df.index.normalize()
+            cum_tp_vol = tp_vol.groupby(date).cumsum()
+            cum_vol = df["volume"].groupby(date).cumsum().replace(0, np.nan)
+        else:
+            cum_tp_vol = tp_vol.cumsum()
+            cum_vol = df["volume"].cumsum().replace(0, np.nan)
+
         vwap = cum_tp_vol / cum_vol
         return vwap.rename("vwap")
 
@@ -400,7 +458,7 @@ class TechnicalFeatures:
         low_min = df["low"].rolling(window=k_period).min()
         high_max = df["high"].rolling(window=k_period).max()
 
-        denom = (high_max - low_min).replace(0, np.nan)
+        denom = (high_max - low_min).mask((high_max - low_min) == 0, 1e-10)
         stoch_k = 100.0 * (df["close"] - low_min) / denom
         stoch_d = stoch_k.rolling(window=d_period).mean()
 
@@ -464,10 +522,13 @@ class TechnicalFeatures:
         # Wilder smoothing
         alpha = 1.0 / period
         atr = tr.ewm(alpha=alpha, min_periods=period, adjust=False).mean()
-        plus_di = 100.0 * plus_dm_s.ewm(alpha=alpha, min_periods=period, adjust=False).mean() / atr.replace(0, np.nan)
-        minus_di = 100.0 * minus_dm_s.ewm(alpha=alpha, min_periods=period, adjust=False).mean() / atr.replace(0, np.nan)
+        atr_safe = atr.mask(atr < 1e-10, 1e-10)
+        plus_di = 100.0 * plus_dm_s.ewm(alpha=alpha, min_periods=period, adjust=False).mean() / atr_safe
+        minus_di = 100.0 * minus_dm_s.ewm(alpha=alpha, min_periods=period, adjust=False).mean() / atr_safe
 
-        dx = 100.0 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, np.nan)
+        di_sum = plus_di + minus_di
+        di_sum = di_sum.mask(di_sum < 1e-10, 1e-10)
+        dx = 100.0 * (plus_di - minus_di).abs() / di_sum
         adx = dx.ewm(alpha=alpha, min_periods=period, adjust=False).mean()
         return adx.rename("adx")
 
@@ -508,7 +569,7 @@ class TechnicalFeatures:
         senkou_b = ((high.rolling(52).max() + low.rolling(52).min()) / 2.0).shift(26)
 
         # Chikou Span (lagging span) - close shifted 26 periods back
-        chikou = close.shift(-26)
+        chikou = close.shift(26)
 
         return pd.DataFrame(
             {
