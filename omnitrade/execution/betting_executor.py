@@ -158,7 +158,7 @@ class BettingExecutor:
             "odds": odds,
             "model_prob": round(model_prob, 4),
             "implied_prob": round(implied_prob, 4),
-            "edge": round(model_prob - implied_prob, 4),
+            "edge": round(implied_prob - model_prob if signal.side == LAY else model_prob - implied_prob, 4),
             "status": BET_STATUS_OPEN,
             "timestamp": now,
             "paper": True,

@@ -78,6 +78,15 @@ class StockExecutor:
             )
             logger.info("Alpaca trading client connected (%s)", "paper" if self.paper_mode else "live")
         except ImportError:
+            if not self.paper_mode:
+                logger.critical(
+                    "LIVE mode configured but alpaca-py not installed — "
+                    "refusing to silently degrade. Install alpaca-py or set trading_mode=paper."
+                )
+                raise RuntimeError(
+                    "alpaca-py required for live stock trading. "
+                    "Install with: pip install alpaca-py"
+                )
             logger.warning("alpaca-py not installed — stock execution in paper-only mode")
             self.paper_mode = True
 
