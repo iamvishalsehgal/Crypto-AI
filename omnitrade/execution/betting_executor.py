@@ -143,15 +143,12 @@ class BettingExecutor:
             self._bankroll += stake  # Rollback on failure
             raise
 
-        # For LAY bets, track actual liability separately for bankroll accuracy.
-        # The stake is the backer's amount; our actual risk is the liability.
+        # For LAY bets: bankroll deduction = lay_liability, not stake.
+        # If odds < 2.0, liability < stake → credit back difference.
         lay_liability = stake * (american_to_decimal(odds) - 1) if signal.side == "LAY" else 0.0
         if signal.side == "LAY":
-            # Correct bankroll: we deducted stake, but actual risk is liability.
-            # Re-deduct the difference so bankroll reflects true exposure.
             extra_risk = lay_liability - stake
-            if extra_risk > 0:
-                self._bankroll -= extra_risk
+            self._bankroll -= extra_risk  # may be positive (deduct) or negative (credit)
 
         bet = {
             "order_id": bet_id,

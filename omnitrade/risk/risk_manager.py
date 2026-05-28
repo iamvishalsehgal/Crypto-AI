@@ -71,6 +71,11 @@ class RiskManager:
         self.max_daily_drawdown: float = t.max_daily_drawdown
         self.max_open_trades: int = t.max_open_trades
 
+        if self.stop_loss <= 0:
+            raise ValueError(f"stop_loss must be > 0, got {self.stop_loss}")
+        if self.take_profit <= 0:
+            raise ValueError(f"take_profit must be > 0, got {self.take_profit}")
+
         # Shared halt authority (optional, eliminates dual-halt)
         self._safety = safety
 
@@ -193,7 +198,7 @@ class RiskManager:
         Returns:
             Position size in quote currency.
         """
-        risk_frac = risk_per_trade or self.stop_loss
+        risk_frac = risk_per_trade if risk_per_trade is not None else self.stop_loss
 
         if entry_price and stop_price and entry_price != stop_price:
             # Validate stop is on the correct side

@@ -123,6 +123,11 @@ class SafetyGuard:
             )
 
         # ── 3. Minimum balance ──
+        if not np.isfinite(current_balance):
+            return SafetyVerdict(
+                False,
+                f"Balance ${current_balance} is not finite — refusing trade",
+            )
         if current_balance < self._s.min_balance_to_trade:
             return SafetyVerdict(
                 False,
@@ -370,8 +375,8 @@ class SafetyGuard:
             self._atr_ratio_history.append(atr_pct)
 
             if len(self._atr_ratio_history) >= self._min_samples_for_dynamic:
-                extreme_thresh = float(np.percentile(self._atr_ratio_history, 95))
-                elevated_thresh = float(np.percentile(self._atr_ratio_history, 80))
+                extreme_thresh = float(np.nanpercentile(self._atr_ratio_history, 95))
+                elevated_thresh = float(np.nanpercentile(self._atr_ratio_history, 80))
             else:
                 extreme_thresh = 0.05
                 elevated_thresh = 0.03
@@ -393,7 +398,7 @@ class SafetyGuard:
             self._bb_bandwidth_history.append(bb_bandwidth)
 
             if len(self._bb_bandwidth_history) >= self._min_samples_for_dynamic:
-                bb_thresh = float(np.percentile(self._bb_bandwidth_history, 90))
+                bb_thresh = float(np.nanpercentile(self._bb_bandwidth_history, 90))
             else:
                 bb_thresh = 0.15
 

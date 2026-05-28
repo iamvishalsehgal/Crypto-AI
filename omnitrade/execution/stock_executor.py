@@ -12,6 +12,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+import numpy as np
 import pandas as pd
 
 from omnitrade.config.settings import Settings, settings as _default_settings
@@ -47,14 +48,15 @@ class StockExecutor:
         self.paper_mode = validate_trading_mode(self._settings)
 
         self._wallet = PaperWallet(
-            initial_balance=10_000.0,
+            initial_balance=self._settings.trading.initial_paper_balance,
             base_currency="USD",
             fee_rate=0.001,   # 10 bps estimated stock fee
             slippage=0.0,     # stocks don't have meaningful slippage in paper
         )
         self._order_history: List[Dict] = []  # live-mode only
-        self._day_trades: List[float] = []    # timestamps for PDT tracking
+        self._day_trades: Dict[str, List[float]] = {}  # symbol -> [timestamps] for PDT round-trip tracking
         self._alpaca = None
+        self._price_cache: Dict[str, tuple] = {}  # instance-level cache: symbol -> (timestamp, price)
 
         if not self.paper_mode and self._stock.alpaca_api_key:
             self._init_alpaca()
@@ -92,6 +94,12 @@ class StockExecutor:
         Returns:
             Order result dict with standard keys.
         """
+        if self._check_pdt_rule():
+            return {
+                "order_id": None, "status": "rejected",
+                "reason": "PDT rule triggered: >3 day trades in 5 days with equity < $25K",
+            }
+
         portfolio = self._get_portfolio_state()
         trade_signal = {
             "symbol": signal.symbol,
@@ -110,6 +118,13 @@ class StockExecutor:
             }
 
         adjusted_amount = validation.adjusted_size
+        if adjusted_amount <= 0:
+            return {
+                "order_id": None,
+                "status": "rejected",
+                "symbol": signal.symbol,
+                "reason": f"Adjusted size is {adjusted_amount} (zero or negative)",
+            }
 
         if self.paper_mode:
             return self._simulate_market_order(signal.symbol, signal.side.lower(), adjusted_amount)
@@ -119,15 +134,30 @@ class StockExecutor:
             self._order_history.append(result)
         return result
 
-    @staticmethod
-    def _stock_price(symbol: str) -> float:
-        """Fetch live stock price via yfinance."""
+    def _stock_price(self, symbol: str) -> float:
+        """Fetch live stock price via yfinance with 60s instance-level cache."""
+        import time as _time
         import yfinance as yf
+
+        now = _time.time()
+        if symbol in self._price_cache:
+            cached_time, cached_price = self._price_cache[symbol]
+            if now - cached_time < 60:
+                return cached_price
+
         ticker = yf.Ticker(symbol)
+        # Use intraday data (1m candles over 1 day) to get current price,
+        # not yesterday's daily close. Falls back to daily close after-hours.
         hist = ticker.history(period="1d", interval="1m")
         if hist.empty:
+            hist = ticker.history(period="5d", interval="1d")
+        if hist.empty:
             raise RuntimeError(f"No price data available for {symbol}")
-        return float(hist["Close"].iloc[-1])
+        price = float(hist["Close"].iloc[-1])
+        if not np.isfinite(price):
+            raise RuntimeError(f"Non-finite price {price} for {symbol}")
+        self._price_cache[symbol] = (_time.time(), price)
+        return price
 
     def _simulate_market_order(self, symbol: str, side: str, amount_usd: float) -> Dict:
         try:
@@ -141,8 +171,7 @@ class StockExecutor:
             }
 
         result = self._wallet.simulate_order(symbol, side, amount_usd, price, order_type="market")
-        if side == "buy":
-            self._day_trades.append(time.time())
+        self._record_day_trade(symbol)
         logger.info("Paper stock trade: %s %s %.6f shares @ $%.2f", side, symbol, result["filled_amount"], price)
         return result
 
@@ -171,11 +200,12 @@ class StockExecutor:
                 "requested_amount": amount_usd,
                 "filled_amount": float(order.filled_qty or 0),
                 "price": float(order.filled_avg_price or price),
-                "fee": 0.0,
+                "fee": float(getattr(order, "filled_fees", 0) or 0),
                 "timestamp": order.submitted_at.isoformat() if order.submitted_at else "",
                 "status": order.status,
                 "paper": self.paper_mode,
             }
+            self._record_day_trade(symbol)
             return result
         except Exception as exc:
             logger.error("Alpaca order failed: %s", exc)
@@ -235,7 +265,8 @@ class StockExecutor:
             try:
                 price = self._stock_price(symbol)
             except Exception:
-                price = 0.0
+                logger.error("Cannot close %s: price fetch failed", symbol)
+                return {"status": "error", "symbol": symbol, "reason": "price_fetch_failed"}
             result = self._wallet.close_position(symbol, price)
             return result or {"status": "no_position", "symbol": symbol}
 
@@ -267,19 +298,51 @@ class StockExecutor:
     # PDT check
     # ------------------------------------------------------------------
 
+    def _record_day_trade(self, symbol: str) -> None:
+        """Record a day-trade timestamp for PDT round-trip tracking.
+
+        A day trade = opening AND closing the same symbol on the same day.
+        We track per-symbol timestamps; a round-trip is detected when the
+        same symbol has >=2 trades on the same calendar day.
+        """
+        now = time.time()
+        self._day_trades.setdefault(symbol, []).append(now)
+        # Prune entries older than 5 days
+        cutoff = now - 5 * 24 * 3600
+        self._day_trades[symbol] = [t for t in self._day_trades[symbol] if t > cutoff]
+        if not self._day_trades[symbol]:
+            del self._day_trades[symbol]
+
     def _check_pdt_rule(self) -> bool:
         """Check if Pattern Day Trader rule would block new trades.
 
         PDT triggers when account < $25K and >3 day trades in 5 rolling days.
+        A day trade is a same-day round-trip (open+close) per symbol.
         """
         now = time.time()
-        five_days_ago = now - 5 * 24 * 3600
-        recent_day_trades = [t for t in self._day_trades if t > five_days_ago]
-        if len(recent_day_trades) >= 3:
+        today_start = now - (now % 86400)  # start of today in UTC epoch
+        round_trip_count = 0
+        for symbol, timestamps in self._day_trades.items():
+            # A round-trip = >=2 trades on the same symbol within the same day
+            today_trades = [t for t in timestamps if t > today_start]
+            if len(today_trades) >= 2:
+                round_trip_count += 1
+            # Also count historical round-trips: group by calendar day
+            day_buckets: Dict[int, int] = {}
+            for t in timestamps:
+                day = int((t // 86400) * 86400)
+                day_buckets[day] = day_buckets.get(day, 0) + 1
+            # Each day with >=2 trades on same symbol = 1 round-trip
+            # Only count today once (already counted above)
+            for day, count in day_buckets.items():
+                if count >= 2 and day != int(today_start):
+                    round_trip_count += 1
+
+        if round_trip_count > 3:
             balance = self.get_balance()
             equity = balance.get("USD", {}).get("total", 0)
             if equity < 25_000:
-                logger.warning("PDT rule would block: equity=$%.0f, day_trades=%d", equity, len(recent_day_trades))
+                logger.warning("PDT rule would block: equity=$%.0f, round_trips=%d", equity, round_trip_count)
                 return True
         return False
 
@@ -294,11 +357,20 @@ class StockExecutor:
         balance = self.get_balance()
         usd = balance.get("USD", {}).get("total", 0)
         positions = self.get_positions()
-        equity = usd + sum(p.get("unrealized_pnl", 0) for p in positions)
+
+        if self.paper_mode:
+            equity = usd + sum(
+                p.get("base_amount", 0) * p.get("current_price", p.get("entry_price", 0))
+                for p in positions
+            )
+        else:
+            # Alpaca account.equity already includes position market value
+            equity = usd
 
         return PortfolioState(
             balance=usd,
             equity=equity,
             open_positions=positions,
-            daily_pnl=getattr(self.risk_manager, "_daily_pnl", 0.0),
+            daily_pnl=getattr(self.risk_manager, "daily_pnl",
+                              getattr(self.risk_manager, "_daily_pnl", 0.0)),
         )

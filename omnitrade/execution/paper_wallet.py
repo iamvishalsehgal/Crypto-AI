@@ -113,16 +113,17 @@ class PaperWallet:
                 )
             # Fee charged in received asset on buys (exchange convention)
             base_fee = (filled_base * fee) if filled_base > 0 else 0.0
+            net_base = filled_base - base_fee
             self._balances[self.base_currency] = current_balance - amount_quote
             self._balances[base_asset] = (
-                self._balances.get(base_asset, 0.0) + filled_base - base_fee
+                self._balances.get(base_asset, 0.0) + net_base
             )
             self._positions.append({
                 "id": str(uuid.uuid4())[:8],
                 "symbol": symbol,
                 "side": "long",
                 "entry_price": exec_price,
-                "base_amount": filled_base,
+                "base_amount": net_base,
                 "quote_amount": amount_quote,
                 "timestamp": datetime.now(timezone.utc).isoformat(),
             })

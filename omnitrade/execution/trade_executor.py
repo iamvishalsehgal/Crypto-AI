@@ -10,6 +10,8 @@ from __future__ import annotations
 import time
 import uuid
 from datetime import datetime, timezone
+
+import numpy as np
 from typing import Any, Dict, List, Optional
 
 import ccxt
@@ -80,7 +82,7 @@ class TradeExecutor:
         """Fetch live ticker price for paper position valuation. Raises on failure."""
         ticker = self._exchange.fetch_ticker(symbol)
         price = ticker.get("last")
-        if price is None or price <= 0:
+        if price is None or price <= 0 or not np.isfinite(price):
             raise ValueError(f"Invalid ticker price {price} for {symbol}")
         return price
 
@@ -221,7 +223,7 @@ class TradeExecutor:
             try:
                 ticker = self._exchange.fetch_ticker(symbol)
                 price = ticker.get("ask") if side == "buy" else ticker.get("bid")
-                if price is None or price <= 0:
+                if price is None or price <= 0 or not np.isfinite(price):
                     return self._error_result(symbol, side, f"Invalid price {price} for {symbol}")
             except Exception as exc:
                 logger.error("Cannot fetch price for paper order on %s: %s", symbol, exc)
