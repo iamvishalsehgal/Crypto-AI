@@ -208,11 +208,11 @@ class AutoRetrainer:
                         existing = ensemble.get_model_weights() if hasattr(ensemble, "get_model_weights") else {}
                         model_name = f"xgboost_{symbol}"
                         ensemble.register_model(model_name, xgb, weight=existing.get(model_name, 1.0))
-                    result["xgboost"] = "retrained"
+                    result[f"xgboost_{symbol}"] = "retrained"
                     logger.info("Crypto XGBoost retrained for %s", symbol)
                 except Exception as exc:
                     logger.error("Crypto XGBoost retrain failed: %s", exc)
-                    result["xgboost"] = f"error: {exc}"
+                    result[f"xgboost_{symbol}"] = f"error: {exc}"
 
                 # LightGBM
                 try:
@@ -224,11 +224,11 @@ class AutoRetrainer:
                         existing = ensemble.get_model_weights() if hasattr(ensemble, "get_model_weights") else {}
                         model_name = f"lightgbm_{symbol}"
                         ensemble.register_model(model_name, lgb, weight=existing.get(model_name, 1.0))
-                    result["lightgbm"] = "retrained"
+                    result[f"lightgbm_{symbol}"] = "retrained"
                     logger.info("Crypto LightGBM retrained for %s", symbol)
                 except Exception as exc:
                     logger.error("Crypto LightGBM retrain failed: %s", exc)
-                    result["lightgbm"] = f"error: {exc}"
+                    result[f"lightgbm_{symbol}"] = f"error: {exc}"
 
             except Exception as exc:
                 logger.error("Crypto retrain failed for %s: %s", symbol, exc)

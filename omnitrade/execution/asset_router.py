@@ -73,10 +73,11 @@ class PortfolioAllocator:
             for key, frac in self._fractions.items()
         }
 
-    def allocate_by_type(self) -> Dict[AssetType, float]:
+    def allocate_by_type(self, capital: Optional[float] = None) -> Dict[AssetType, float]:
         """Return per-:class:`AssetType` USD allocations (excludes reserve)."""
+        base = capital if capital is not None else self._total_capital
         return {
-            at: round(self._total_capital * self._fractions[at.value], 2)
+            at: round(base * self._fractions[at.value], 2)
             for at in (AssetType.CRYPTO, AssetType.STOCK, AssetType.BET)
             if self._fractions.get(at.value, 0) > 0
         }
@@ -97,15 +98,18 @@ class PortfolioAllocator:
         Returns:
             Action label per enabled lane.
         """
-        target = self.allocate_by_type()
         total_current = sum(current_equity.values())
+        # Use max of initial or current capital so target allocations
+        # scale with portfolio growth instead of triggering false "sell" signals.
+        effective_capital = max(self._total_capital, total_current)
+        target = self.allocate_by_type(effective_capital)
 
         actions: Dict[AssetType, str] = {}
         for at, target_amount in target.items():
             actual = current_equity.get(at, 0.0)
-            if total_current > 0:
-                actual_frac = actual / total_current
-                target_frac = target_amount / self._total_capital
+            if effective_capital > 0:
+                actual_frac = actual / effective_capital
+                target_frac = target_amount / effective_capital
                 drift = actual_frac - target_frac
             else:
                 drift = 0.0
@@ -138,9 +142,13 @@ class PortfolioAllocator:
         Returns:
             USD amount per :class:`AssetType`.
         """
+        if not volatilities:
+            return {}
         investable = total_capital * (1.0 - reserve_frac)
         inv_vol = {at: 1.0 / max(v, 1e-8) for at, v in volatilities.items()}
         total_inv = sum(inv_vol.values())
+        if total_inv == 0:
+            return {}
         return {
             at: round(investable * (iv / total_inv), 2)
             for at, iv in inv_vol.items()
@@ -185,9 +193,18 @@ class AssetRouter:
         total_capital: Optional[float] = None,
     ) -> None:
         self._settings = settings or _default_settings
-        self._mode = mode
         self._risk_manager = risk_manager
         self._safety = safety
+
+        # Validate mode consistency with settings
+        from omnitrade.execution.mode_guard import validate_trading_mode
+        settings_mode = "paper" if validate_trading_mode(self._settings) else "live"
+        if mode != settings_mode:
+            logger.warning(
+                "AssetRouter mode=%s but settings imply mode=%s — using settings mode",
+                mode, settings_mode,
+            )
+        self._mode = settings_mode
         self._enabled: List[AssetType] = []
         self._executors: Dict[AssetType, Any] = {}
         self._lane_status: Dict[AssetType, str] = {}
@@ -244,7 +261,7 @@ class AssetRouter:
             self._lane_status[AssetType.CRYPTO] = "active"
             logger.info("CRYPTO lane active (%s mode)", self._mode)
         except Exception as exc:
-            logger.error("Failed to init CRYPTO lane: %s", exc)
+            logger.exception("Failed to init CRYPTO lane: %s", exc)
             self._lane_status[AssetType.CRYPTO] = f"error: {exc}"
 
     def _init_stock_lane(self) -> None:
@@ -263,7 +280,7 @@ class AssetRouter:
             self._lane_status[AssetType.STOCK] = "active"
             logger.info("STOCK lane active (%s mode)", "paper" if executor.paper_mode else "live")
         except Exception as exc:
-            logger.error("Failed to init STOCK lane: %s", exc)
+            logger.exception("Failed to init STOCK lane: %s", exc)
             self._lane_status[AssetType.STOCK] = f"error: {exc}"
 
     def _init_bet_lane(self) -> None:
@@ -278,7 +295,7 @@ class AssetRouter:
             self._lane_status[AssetType.BET] = "active"
             logger.info("BET lane active (paper mode, bankroll=$%.2f)", executor.get_bankroll())
         except Exception as exc:
-            logger.error("Failed to init BET lane: %s", exc)
+            logger.exception("Failed to init BET lane: %s", exc)
             self._lane_status[AssetType.BET] = f"error: {exc}"
 
     # ------------------------------------------------------------------
@@ -320,10 +337,15 @@ class AssetRouter:
         return {"order_id": None, "status": "unknown_asset_type", "symbol": signal.symbol}
 
     def _route_crypto(self, signal: UnifiedSignal, executor: Any) -> Dict:
+        side = signal.side.lower() if signal.side else "neutral"
         trade_signal = {
             "symbol": signal.symbol,
-            "side": signal.side.lower(),
+            "side": side,
             "amount": signal.amount,
+            "asset_type": signal.asset_type.value,
+            "confidence": getattr(signal, "confidence", None),
+            "strategy_name": getattr(signal, "strategy_name", None),
+            "signal_id": getattr(signal, "signal_id", None),
         }
         return executor.place_order(trade_signal)
 
@@ -341,8 +363,20 @@ class AssetRouter:
                 bal = executor.get_balance()
                 lanes[asset_type.value] = bal
                 for currency, amounts in bal.items():
-                    if "total" in amounts:
+                    if currency in ("USDT", "USD") and "total" in amounts:
                         total_usd += amounts["total"]
+                # Add position market value for lanes whose balance excludes it.
+                # Alpaca live returns equity=total (includes position value), so
+                # only add for paper mode. Paper wallets report cash-only
+                # so we must add position cost basis + unrealized PnL.
+                if asset_type == AssetType.STOCK:
+                    if getattr(executor, "paper_mode", True):
+                        for pos in executor.get_positions():
+                            total_usd += pos.get("base_amount", 0) * pos.get("current_price", pos.get("entry_price", 0))
+                else:
+                    for pos in executor.get_positions():
+                        base = pos.get("base_amount", 0) or pos.get("contracts", 0)
+                        total_usd += base * pos.get("current_price", pos.get("entry_price", 0))
             except Exception as exc:
                 logger.warning("Balance fetch failed for %s: %s", asset_type.value, exc)
                 lanes[asset_type.value] = {"error": str(exc)}

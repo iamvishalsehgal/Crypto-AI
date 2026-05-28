@@ -34,24 +34,28 @@ class PnLTracker:
     def record_entry(self, trade_result: dict) -> None:
         t = Trade(
             trade_id=trade_result.get("order_id", "?"),
-            symbol=trade_result["symbol"],
-            side=trade_result["side"],
-            entry_price=trade_result.get("price", 0),
-            amount=trade_result.get("filled_amount", 0),
+            symbol=trade_result.get("symbol", "?"),
+            side=trade_result.get("side", ""),
+            entry_price=trade_result.get("price", trade_result.get("odds", 0)),
+            amount=trade_result.get("filled_amount", trade_result.get("stake", 0)),
             timestamp=trade_result.get("timestamp", ""),
         )
         self.trades.append(t)
 
-    def record_exit(self, symbol: str, exit_price: float) -> Optional[Trade]:
-        for t in reversed(self.trades):
+    def record_exit(
+        self, symbol: str, exit_price: float, entry_price: Optional[float] = None
+    ) -> Optional[Trade]:
+        for t in self.trades:
             if t.symbol == symbol and t.status == "open":
+                if entry_price is not None and abs(t.entry_price - entry_price) > 1e-8:
+                    continue  # not this lot — keep scanning for the correct one
                 t.exit_price = exit_price
                 t.exit_timestamp = datetime.now(timezone.utc).isoformat()
-                if t.side == "buy":
+                if t.side.lower() in ("buy", "long"):
                     t.pnl = (exit_price - t.entry_price) * t.amount
                 else:
                     t.pnl = (t.entry_price - exit_price) * t.amount
-                t.pnl_pct = t.pnl / (t.entry_price * t.amount) * 100 if t.entry_price else 0
+                t.pnl_pct = t.pnl / (t.entry_price * t.amount) * 100 if (t.entry_price and t.amount) else 0.0
                 t.status = "closed"
                 self.closed_trades.append(t)
                 return t
@@ -75,7 +79,7 @@ class PnLTracker:
     def summary(self) -> dict:
         total_closed = len(self.closed_trades)
         wins = [t for t in self.closed_trades if t.pnl > 0]
-        losses = [t for t in self.closed_trades if t.pnl <= 0]
+        losses = [t for t in self.closed_trades if t.pnl < 0]
         avg_win = sum(t.pnl for t in wins) / len(wins) if wins else 0
         avg_loss = sum(t.pnl for t in losses) / len(losses) if losses else 0
 
@@ -87,9 +91,15 @@ class PnLTracker:
             "win_rate_pct": round(self.win_rate, 1),
             "avg_win": round(avg_win, 2),
             "avg_loss": round(avg_loss, 2),
-            "profit_factor": round(
-                abs(sum(t.pnl for t in wins) / sum(t.pnl for t in losses))
-                if losses and sum(t.pnl for t in losses) != 0 else 0, 2
+            "profit_factor": (
+                float("inf")
+                if not losses
+                else round(
+                    abs(sum(t.pnl for t in wins) / sum(t.pnl for t in losses))
+                    if sum(t.pnl for t in losses) != 0
+                    else float("inf") if sum(t.pnl for t in wins) > 0 else 0.0,
+                    2,
+                )
             ),
             "best_trade": round(max((t.pnl for t in self.closed_trades), default=0), 2),
             "worst_trade": round(min((t.pnl for t in self.closed_trades), default=0), 2),

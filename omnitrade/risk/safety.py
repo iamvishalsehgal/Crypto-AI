@@ -17,6 +17,8 @@ Covers:
 
 from __future__ import annotations
 
+import asyncio
+import threading
 import time
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
@@ -62,6 +64,9 @@ class SafetyGuard:
         self._peak_equity: float = 0.0
         self._halted: bool = False
         self._halt_reason: str = ""
+        self._state_lock: threading.Lock = threading.Lock()
+        self._async_lock: Optional[asyncio.Lock] = None  # lazy init for async
+        self._daily_reset_date: str = ""  # ISO date string for auto-reset
 
         # ── Rolling volatility history for dynamic thresholds ──
         self._atr_ratio_history: deque = deque(maxlen=500)
@@ -88,9 +93,21 @@ class SafetyGuard:
 
         warnings: List[str] = []
 
+        # Snapshot mutable state under lock (data-race guard)
+        with self._state_lock:
+            halted = self._halted
+            halt_reason = self._halt_reason
+            consecutive_losses = self._consecutive_losses
+            daily_fees = self._daily_fees
+            daily_trade_count = self._daily_trade_count
+            hourly_count = len(self._hourly_trades)
+            peak_equity = self._peak_equity
+            last_trade_time = dict(self._last_trade_time)
+            last_trade_was_loss = dict(self._last_trade_was_loss)
+
         # ── 0. Kill switch ──
-        if self._halted:
-            return SafetyVerdict(False, f"HALTED: {self._halt_reason}")
+        if halted:
+            return SafetyVerdict(False, f"HALTED: {halt_reason}")
 
         # ── 1. Equity peak drawdown ──
         verdict = self._check_equity_drawdown(current_equity)
@@ -98,11 +115,11 @@ class SafetyGuard:
             return verdict
 
         # ── 2. Consecutive loss kill switch ──
-        if self._consecutive_losses >= self._s.kill_on_consecutive_losses:
-            self._halt("Consecutive losses", self._consecutive_losses)
+        if consecutive_losses >= self._s.kill_on_consecutive_losses:
+            self._halt("Consecutive losses", consecutive_losses)
             return SafetyVerdict(
                 False,
-                f"KILL SWITCH: {self._consecutive_losses} consecutive losses",
+                f"KILL SWITCH: {consecutive_losses} consecutive losses",
             )
 
         # ── 3. Minimum balance ──
@@ -133,10 +150,10 @@ class SafetyGuard:
 
         # ── 6. Daily fee cap ──
         estimated_fee = trade_size_usd * self._bs.transaction_fee
-        if self._daily_fees + estimated_fee > self._s.max_daily_fees:
+        if daily_fees + estimated_fee > self._s.max_daily_fees:
             return SafetyVerdict(
                 False,
-                f"Daily fee cap: ${self._daily_fees:.2f} + ${estimated_fee:.2f} > ${self._s.max_daily_fees:.2f}",
+                f"Daily fee cap: ${daily_fees:.2f} + ${estimated_fee:.2f} > ${self._s.max_daily_fees:.2f}",
             )
 
         # ── 7. Rate limits ──
@@ -184,24 +201,33 @@ class SafetyGuard:
     # Post-trade hooks
     # ==================================================================
 
-    def record_trade(self, symbol: str, fee: float, is_loss: bool = False) -> None:
+    async def record_trade(self, symbol: str, fee: float, is_loss: bool = False) -> None:
         """Call after every executed trade to update safety state."""
         now = time.time()
-        self._daily_fees += fee
-        self._daily_trade_count += 1
-        self._hourly_trades.append(now)
-        self._last_trade_time[symbol] = now
+        today = datetime.fromtimestamp(now, tz=timezone.utc).date().isoformat()
+        with self._state_lock:
+            # Auto-reset daily counters on date change (defense against missed reset_daily)
+            if self._daily_reset_date and self._daily_reset_date != today:
+                self._daily_fees = 0.0
+                self._daily_trade_count = 0
+                logger.info("Daily counters auto-reset (date changed: %s → %s)", self._daily_reset_date, today)
+            self._daily_reset_date = today
 
-        if is_loss:
-            self._consecutive_losses += 1
-            self._last_trade_was_loss[symbol] = True
-            logger.warning(
-                "Consecutive losses: %d/%d",
-                self._consecutive_losses, self._s.kill_on_consecutive_losses,
-            )
-        else:
-            self._consecutive_losses = 0
-            self._last_trade_was_loss[symbol] = False
+            self._daily_fees += fee
+            self._daily_trade_count += 1
+            self._hourly_trades.append(now)
+            self._last_trade_time[symbol] = now
+
+            if is_loss:
+                self._consecutive_losses += 1
+                self._last_trade_was_loss[symbol] = True
+                logger.warning(
+                    "Consecutive losses: %d/%d",
+                    self._consecutive_losses, self._s.kill_on_consecutive_losses,
+                )
+            else:
+                self._consecutive_losses = 0
+                self._last_trade_was_loss[symbol] = False
 
     def update_equity_peak(self, equity: float) -> None:
         """Track high-water mark for drawdown kill switch."""
@@ -209,12 +235,16 @@ class SafetyGuard:
             self._peak_equity = equity
 
     def reset_daily(self) -> None:
-        """Call at start of each trading day."""
+        """Call at start of each trading day. Does NOT clear kill-switch halt."""
         self._daily_fees = 0.0
         self._daily_trade_count = 0
+        logger.info("Safety daily counters reset")
+
+    def clear_halt(self) -> None:
+        """Explicitly clear the kill-switch halt (admin action only)."""
         self._halted = False
         self._halt_reason = ""
-        logger.info("Safety daily counters reset")
+        logger.warning("Safety halt cleared — trading re-enabled")
 
     # ==================================================================
     # Individual checks
@@ -225,6 +255,8 @@ class SafetyGuard:
         if self._peak_equity <= 0:
             return SafetyVerdict(True, "ok")
         dd = (self._peak_equity - equity) / self._peak_equity
+        if np.isnan(dd):
+            return SafetyVerdict(False, f"KILL SWITCH: equity NaN (peak=${self._peak_equity:.2f})")
         if dd >= self._s.kill_on_equity_drop_pct:
             self._halt("Equity drawdown", dd)
             return SafetyVerdict(
@@ -256,9 +288,10 @@ class SafetyGuard:
     def _check_rate_limits(self) -> SafetyVerdict:
         now = time.time()
 
-        # Purge old hourly entries
-        while self._hourly_trades and (now - self._hourly_trades[0]) > 3600:
-            self._hourly_trades.popleft()
+        # Purge old hourly entries under lock (record_trade appends under same lock)
+        with self._state_lock:
+            while self._hourly_trades and (now - self._hourly_trades[0]) > 3600:
+                self._hourly_trades.popleft()
 
         if len(self._hourly_trades) >= self._s.max_trades_per_hour:
             return SafetyVerdict(
@@ -311,6 +344,11 @@ class SafetyGuard:
 
     def _check_data_freshness(self, data_ts: float) -> SafetyVerdict:
         age = time.time() - data_ts
+        if age < 0:
+            return SafetyVerdict(
+                False,
+                f"Future timestamp: data is {abs(age):.0f}s ahead of now — clock skew or bad feed",
+            )
         if age > self._s.max_data_age_sec:
             return SafetyVerdict(
                 False,
@@ -326,7 +364,7 @@ class SafetyGuard:
         warnings = []
 
         # Track ATR ratio for dynamic threshold computation
-        if atr is not None and close is not None and close > 0:
+        if atr is not None and close is not None and close > 1e-8:
             atr_pct = atr / close
             self._atr_ratio_history.append(atr_pct)
 
@@ -374,7 +412,7 @@ class SafetyGuard:
         slippage = self._bs.slippage
         total_cost_pct = (fee_rate + slippage) * 2  # round trip
 
-        if total_cost_pct >= self._s.min_profit_after_fees:
+        if total_cost_pct > self._s.min_profit_after_fees:
             return SafetyVerdict(
                 False,
                 f"Fees+slippage ({total_cost_pct:.3%} round-trip) exceed "

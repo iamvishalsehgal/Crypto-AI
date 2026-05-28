@@ -13,6 +13,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+import numpy as np
 import pandas as pd
 
 from omnitrade.config.settings import Settings, settings as _default_settings
@@ -53,6 +54,7 @@ class BettingExecutor:
         self._initial_bankroll = self._bankroll
         self._bets: List[Dict] = []
         self._bet_history: List[Dict] = []
+        self._daily_pnl: float = 0.0
 
         from omnitrade.risk.betting_risk import BettingRiskManager
         self.risk_manager = risk_manager or BettingRiskManager(self._settings)
@@ -93,7 +95,16 @@ class BettingExecutor:
 
         model_prob = signal.metadata.get("model_prob", signal.confidence)
         implied_prob = signal.metadata.get("implied_prob", 0.5)
-        odds = signal.metadata.get("odds", signal.price if signal.price > 0 else -110)
+        odds = signal.metadata.get("odds", 0)
+        if odds == 0 and signal.price > 0:
+            odds = signal.price
+        if odds == 0:
+            logger.warning("Bet REJECTED: %s — no valid odds in signal", signal.symbol)
+            return {
+                "order_id": None, "status": "rejected",
+                "reason": "No valid odds — metadata.odds=0 and signal.price<=0",
+                "symbol": signal.symbol,
+            }
         sport_key = signal.metadata.get("sport_key", "")
 
         validation = self.risk_manager.validate_bet(
@@ -115,11 +126,32 @@ class BettingExecutor:
             }
 
         stake = validation.adjusted_stake
+        if not (np.isfinite(stake) and stake > 0):
+            logger.error("Invalid stake for %s: %s — rejecting bet", signal.symbol, stake)
+            return {
+                "order_id": None, "status": "rejected",
+                "reason": f"Invalid stake: {stake}",
+                "symbol": signal.symbol,
+            }
         bet_id = str(uuid.uuid4())[:12]
         now = datetime.now(timezone.utc).isoformat()
 
         self._bankroll -= stake
-        self.risk_manager.record_bet(signal.symbol, stake, sport_key)
+        try:
+            self.risk_manager.record_bet(signal.symbol, stake, sport_key)
+        except Exception:
+            self._bankroll += stake  # Rollback on failure
+            raise
+
+        # For LAY bets, track actual liability separately for bankroll accuracy.
+        # The stake is the backer's amount; our actual risk is the liability.
+        lay_liability = stake * (american_to_decimal(odds) - 1) if signal.side == "LAY" else 0.0
+        if signal.side == "LAY":
+            # Correct bankroll: we deducted stake, but actual risk is liability.
+            # Re-deduct the difference so bankroll reflects true exposure.
+            extra_risk = lay_liability - stake
+            if extra_risk > 0:
+                self._bankroll -= extra_risk
 
         bet = {
             "order_id": bet_id,
@@ -135,6 +167,7 @@ class BettingExecutor:
             "paper": True,
             "payout": 0.0,
             "pnl": 0.0,
+            "lay_liability": round(lay_liability, 2),
         }
         self._bets.append(bet)
         self._bet_history.append(bet.copy())
@@ -166,29 +199,67 @@ class BettingExecutor:
         else:
             return {"order_id": bet_id, "status": "error", "reason": "Bet not found"}
 
+        if bet["status"] != BET_STATUS_OPEN:
+            return {
+                "order_id": bet_id,
+                "status": "error",
+                "reason": f"Bet already settled ({bet['status']})",
+            }
+
         odds = bet["odds"]
         stake = bet["stake"]
+        side = bet.get("side", "")
         decimal_odds = american_to_decimal(odds)
 
-        if outcome == "win":
-            payout = stake * decimal_odds
-            pnl = payout - stake
-            bet["status"] = BET_STATUS_WON
-            self.risk_manager.record_win()
-        elif outcome == "loss":
-            payout = 0.0
-            pnl = -stake
-            bet["status"] = BET_STATUS_LOST
-            self.risk_manager.record_loss()
+        if side == LAY:
+            # LAY: bettor acts as bookmaker. Stake = backer's amount.
+            # Liability = stake * (decimal_odds - 1) — what the layer stands to lose.
+            # Bankroll was deducted by liability at placement.
+            lay_liability = bet.get("lay_liability", stake * (decimal_odds - 1))
+            if outcome == "win":  # selection loses → LAY wins, liability returned + backer's stake profit
+                payout = lay_liability + stake
+                pnl = stake
+                bet["status"] = BET_STATUS_WON
+                self.risk_manager.record_win()
+            elif outcome == "loss":  # selection wins → LAY loses, pays liability
+                liability = stake * (decimal_odds - 1)
+                payout = 0.0
+                pnl = -liability
+                bet["status"] = BET_STATUS_LOST
+                self.risk_manager.record_loss()
+            else:
+                payout = lay_liability  # void = liability returned (bankroll deducted by liability at placement)
+                pnl = 0.0
+                bet["status"] = BET_STATUS_VOID
         else:
-            payout = stake  # void = stake returned
-            pnl = 0.0
-            bet["status"] = BET_STATUS_VOID
+            # BACK: standard bet
+            if outcome == "win":
+                payout = stake * decimal_odds
+                pnl = payout - stake
+                bet["status"] = BET_STATUS_WON
+                self.risk_manager.record_win()
+            elif outcome == "loss":
+                payout = 0.0
+                pnl = -stake
+                bet["status"] = BET_STATUS_LOST
+                self.risk_manager.record_loss()
+            else:
+                payout = stake  # void = stake returned
+                pnl = 0.0
+                bet["status"] = BET_STATUS_VOID
+
+        self._daily_pnl += pnl
 
         self._bankroll += payout
         bet["payout"] = round(payout, 2)
         bet["pnl"] = round(pnl, 2)
         bet["settled_at"] = datetime.now(timezone.utc).isoformat()
+
+        # Update the corresponding _bet_history entry so get_stats() sees settled bets
+        for hb in self._bet_history:
+            if hb.get("order_id") == bet_id:
+                hb.update(bet)
+                break
 
         logger.info(
             "Bet SETTLED: %s %s $%.2f → %s, PnL=$%.2f, bankroll=$%.2f",
@@ -215,11 +286,18 @@ class BettingExecutor:
     # ------------------------------------------------------------------
 
     def get_balance(self) -> Dict[str, Dict[str, float]]:
+        used = 0.0
+        for b in self._bets:
+            if b.get("status") == BET_STATUS_OPEN:
+                if b.get("side") == "LAY":
+                    used += b.get("lay_liability", b.get("stake", 0) * (american_to_decimal(b.get("odds", -110)) - 1))
+                else:
+                    used += b.get("stake", 0)
         return {
             "USD": {
                 "free": self._bankroll,
-                "used": sum(b.get("stake", 0) for b in self._bets if b.get("status") == BET_STATUS_OPEN),
-                "total": self._bankroll,
+                "used": used,
+                "total": self._bankroll + used,
             }
         }
 
@@ -239,11 +317,14 @@ class BettingExecutor:
         ]
 
     def close_position(self, symbol: str) -> Dict:
-        # Cash out not applicable for betting — void any open bet on symbol
+        # Cash out not applicable for betting — void ALL open bets on symbol
+        results = []
         for bet in self._bets:
             if bet["symbol"] == symbol and bet["status"] == BET_STATUS_OPEN:
-                return self.settle_bet(bet["order_id"], "void")
-        return {"status": "no_position", "symbol": symbol}
+                results.append(self.settle_bet(bet["order_id"], "void"))
+        if not results:
+            return {"status": "no_position", "symbol": symbol}
+        return {"status": "voided", "symbol": symbol, "count": len(results), "results": results}
 
     def close_all_positions(self) -> List[Dict]:
         return [self.settle_bet(b["order_id"], "void")
@@ -288,6 +369,6 @@ class BettingExecutor:
             balance=self._bankroll,
             equity=self._bankroll + sum(b.get("unrealized_pnl", 0) for b in open_bets),
             open_positions=open_bets,
-            daily_pnl=0.0,
+            daily_pnl=self._daily_pnl,
         )
 
