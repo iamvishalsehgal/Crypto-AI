@@ -80,6 +80,9 @@ class RiskManager:
         self._own_trading_halted: bool = False  # only used when _safety is None
         self._own_halt_reason: str = ""
         self._trailing_stops: Dict[str, float] = {}
+        # Peak-to-trough drawdown tracking (None = unseeded, skip until reset_daily)
+        self._intraday_peak_equity: Optional[float] = None
+        self._intraday_trough_equity: Optional[float] = None
 
         # Adaptive sizing: rolling 30-period return tracker
         self._return_history: deque[float] = deque(maxlen=30)
@@ -123,28 +126,47 @@ class RiskManager:
     # ------------------------------------------------------------------
 
     def check_position_size(
-        self, proposed_size: float, portfolio_value: float
+        self,
+        proposed_size: float,
+        portfolio_value: float,
+        existing_exposure: float = 0.0,
     ) -> Tuple[bool, float]:
         """Cap a proposed position size at the maximum allowed fraction.
 
         Args:
             proposed_size: Requested position value in quote currency.
             portfolio_value: Current total portfolio value.
+            existing_exposure: Sum of existing position values (quote).
 
         Returns:
             Tuple of ``(is_within_limit, adjusted_size)``.
         """
-        max_value = portfolio_value * self.max_position_size
-        if proposed_size <= max_value:
+        total_after = existing_exposure + proposed_size
+        max_single = portfolio_value * self.max_position_size
+        max_total = portfolio_value * 0.99  # hard cap: never exceed 99% deployed
+        if total_after > max_total:
+            effective_cap = max(0.0, max_total - existing_exposure)
+            if effective_cap <= 0:
+                logger.warning(
+                    "Cumulative exposure %.0f%% already at cap — rejecting new position",
+                    (existing_exposure / portfolio_value) * 100 if portfolio_value > 0 else 0,
+                )
+                return False, 0.0
+            logger.warning(
+                "Cumulative exposure cap: %.0f%% → adjusted to $%.2f",
+                self.max_position_size * 100, effective_cap,
+            )
+            return False, min(proposed_size, effective_cap)
+        if proposed_size <= max_single:
             return True, proposed_size
         logger.warning(
             "Position size %.2f exceeds limit %.2f (%.0f%% of %.2f), capping",
             proposed_size,
-            max_value,
+            max_single,
             self.max_position_size * 100,
             portfolio_value,
         )
-        return False, max_value
+        return False, max_single
 
     def calculate_position_size(
         self,
@@ -172,9 +194,17 @@ class RiskManager:
         risk_frac = risk_per_trade or self.stop_loss
 
         if entry_price and stop_price and entry_price != stop_price:
-            risk_amount = portfolio_value * risk_frac
-            price_risk = abs(entry_price - stop_price) / entry_price
-            size = risk_amount / price_risk if price_risk > 0 else 0.0
+            # Validate stop is on the correct side
+            if stop_price >= entry_price:
+                logger.warning(
+                    "Stop price %.2f >= entry %.2f — ignoring for long sizing",
+                    stop_price, entry_price,
+                )
+                size = portfolio_value * self.max_position_size
+            else:
+                risk_amount = portfolio_value * risk_frac
+                price_risk = (entry_price - stop_price) / entry_price
+                size = risk_amount / price_risk if price_risk > 0 else 0.0
         else:
             size = portfolio_value * self.max_position_size
 
@@ -196,7 +226,7 @@ class RiskManager:
             period_return: Return for the period (e.g. daily or per-cycle).
         """
         self._return_history.append(period_return)
-        self._daily_pnl += period_return * (self._daily_start_equity or 1.0)
+        # Daily PnL for drawdown tracked separately via update_daily_pnl()
         self._update_adaptive_multiplier()
 
     def update_daily_pnl(self, trade_pnl: float) -> None:
@@ -223,13 +253,19 @@ class RiskManager:
             return self._adaptive_multiplier
 
         returns = np.array(self._return_history)
+        if np.isnan(returns).any():
+            logger.warning("NaN in return history — resetting adaptive multiplier")
+            self._return_history.clear()
+            self._adaptive_multiplier = 1.0
+            return self._adaptive_multiplier
         mean_r = float(np.mean(returns))
         std_r = float(np.std(returns))
 
         if std_r == 0:
             sharpe = 0.0
         else:
-            sharpe = mean_r / std_r
+            # Annualise: daily Sharpe → annualised Sharpe
+            sharpe = (mean_r / std_r) * np.sqrt(252)
 
         if sharpe <= 0:
             self._adaptive_multiplier = self._adaptive_min
@@ -248,6 +284,11 @@ class RiskManager:
             self._adaptive_multiplier, sharpe, len(self._return_history),
         )
         return self._adaptive_multiplier
+
+    @property
+    def daily_pnl(self) -> float:
+        """Public accessor for the daily P&L accumulator."""
+        return self._daily_pnl
 
     @property
     def adaptive_multiplier(self) -> float:
@@ -297,45 +338,59 @@ class RiskManager:
             pct_change = (entry_price - current_price) / entry_price
             return pct_change >= self.take_profit
 
-    def update_trailing_stop(
+    def update_trailing_stop_side_aware(
         self,
         position_id: str,
         entry_price: float,
         current_price: float,
-        trailing_pct: float = 0.015,
+        side: str = "long",
+        trailing_pct: Optional[float] = None,
     ) -> float:
-        """Update and return the trailing stop price for a position.
-
-        The trailing stop ratchets up (for longs) as the price rises but
-        never moves down.
-
-        Args:
-            position_id: Unique identifier for the position.
-            entry_price: Original entry price.
-            current_price: Latest market price.
-            trailing_pct: Distance from peak as a fraction.
-
-        Returns:
-            Current trailing stop price.
-        """
-        new_stop = current_price * (1.0 - trailing_pct)
-        prev_stop = self._trailing_stops.get(position_id, entry_price * (1.0 - self.stop_loss))
-        self._trailing_stops[position_id] = max(prev_stop, new_stop)
+        """Update trailing stop — direction-aware (long ratchets up, short down)."""
+        if trailing_pct is None:
+            trailing_pct = self.stop_loss
+        if side in ("sell", "short"):
+            new_stop = current_price * (1.0 + trailing_pct)
+            prev_stop = self._trailing_stops.get(position_id, entry_price * (1.0 + trailing_pct))
+            self._trailing_stops[position_id] = min(prev_stop, new_stop)
+        else:
+            new_stop = current_price * (1.0 - trailing_pct)
+            prev_stop = self._trailing_stops.get(position_id, entry_price * (1.0 - trailing_pct))
+            self._trailing_stops[position_id] = max(prev_stop, new_stop)
         return self._trailing_stops[position_id]
 
     # ------------------------------------------------------------------
     # Drawdown & trade caps
     # ------------------------------------------------------------------
 
+    def track_equity(self, equity: float) -> None:
+        """Update intraday peak/trough for true peak-to-trough drawdown."""
+        if self._intraday_peak_equity is None or equity > self._intraday_peak_equity:
+            self._intraday_peak_equity = equity
+            self._intraday_trough_equity = equity
+        if self._intraday_trough_equity is None or equity < self._intraday_trough_equity:
+            self._intraday_trough_equity = equity
+
     def check_daily_drawdown(
         self, daily_pnl: float, portfolio_value: float
     ) -> bool:
         """Return ``True`` if the daily drawdown limit has been breached.
 
+        Uses peak-to-trough intraday rather than net daily PnL so
+        intraday crashes are caught even if the day ends green.
+
         When breached the manager enters *halt* mode and blocks all new
         trades until :meth:`reset_daily` is called.
         """
-        drawdown = -daily_pnl / portfolio_value if portfolio_value > 0 else 0.0
+        self.track_equity(portfolio_value)
+        if self._intraday_peak_equity is not None and self._intraday_peak_equity > 0:
+            peak_to_trough = (
+                (self._intraday_peak_equity - portfolio_value)
+                / self._intraday_peak_equity
+            )
+            drawdown = peak_to_trough
+        else:
+            drawdown = -daily_pnl / portfolio_value if portfolio_value > 0 else 0.0
         if drawdown >= self.max_daily_drawdown:
             reason = (
                 f"Daily drawdown {drawdown:.2%} exceeds limit "
@@ -401,9 +456,15 @@ class RiskManager:
                 risk_score=0.7,
             )
 
-        # 4. Position sizing
+        # 4. Position sizing (with cumulative exposure check)
         proposed = signal.get("amount", 0.0)
-        within_limit, adjusted = self.check_position_size(proposed, portfolio_state.equity)
+        existing_exposure = sum(
+            p.get("amount", 0) * p.get("entry_price", 0)
+            for p in portfolio_state.open_positions
+        )
+        within_limit, adjusted = self.check_position_size(
+            proposed, portfolio_state.equity, existing_exposure,
+        )
         risk_score = 0.0 if within_limit else 0.4
 
         # 5. Concentration check — don't double-up on same symbol
@@ -415,6 +476,25 @@ class RiskManager:
         if existing:
             risk_score = min(risk_score + 0.3, 1.0)
             logger.warning("Already have open position in %s, increasing risk score", symbol)
+
+        # 6. Sector concentration — >2 positions in same asset class = correlated risk
+        asset_type = signal.get("asset_type", "")
+        sector_positions = (
+            [p for p in portfolio_state.open_positions
+             if p.get("asset_type", "").lower() == asset_type.lower()]
+            if asset_type
+            else []
+        )
+        sector_count = len(sector_positions)
+        max_sector = getattr(self._settings.trading, "max_sector_positions", 0)
+        if max_sector <= 0:
+            max_sector = max(1, self._settings.trading.max_open_trades // 3)
+        if sector_count >= max_sector:
+            risk_score = min(risk_score + 0.35, 1.0)
+            logger.warning(
+                "Sector concentration: %d open %s positions (max %d recommended)",
+                sector_count, asset_type, max_sector,
+            )
 
         return TradeValidation(
             approved=True,
@@ -455,9 +535,13 @@ class RiskManager:
             side = pos.get("side", "long")
             pos_id = pos.get("id", symbol)
 
-            # Trailing stop update
-            trailing_stop = self.update_trailing_stop(pos_id, entry, price)
-            if side == "long" and price <= trailing_stop:
+            # Trailing stop update — direction-aware
+            trailing_stop = self.update_trailing_stop_side_aware(pos_id, entry, price, side)
+            if side in ("sell", "short"):
+                if price >= trailing_stop:
+                    actions.append({"symbol": symbol, "action": "trailing_stop", "current_price": price})
+                    continue
+            elif price <= trailing_stop:
                 actions.append({"symbol": symbol, "action": "trailing_stop", "current_price": price})
                 continue
 
@@ -499,6 +583,8 @@ class RiskManager:
         """Reset daily counters (call at the start of each trading day)."""
         self._daily_start_equity = starting_equity
         self._daily_pnl = 0.0
+        self._intraday_peak_equity = starting_equity
+        self._intraday_trough_equity = starting_equity
         if self._safety is not None:
             self._safety.reset_daily()
         else:

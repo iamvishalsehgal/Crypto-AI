@@ -152,12 +152,11 @@ class BettingBacktester:
                 hist_aligned = historical.iloc[:n_train]
                 outcomes = (hist_aligned.get("home_score", 0) > hist_aligned.get("away_score", 0)).astype(int)
             else:
-                import numpy as np
-                np.random.seed(42)
-                outcomes = pd.Series(
-                    np.random.choice([0, 1], size=n_train, p=[0.45, 0.55]),
-                    index=train_features.index,
+                logger.warning(
+                    "No historical scores available — skipping betting model training "
+                    "(random labels would produce noise)"
                 )
+                return  # Skip training entirely, model stays untrained
             self._model.train(train_features, outcomes)
 
         # Run simulation on test data
@@ -246,7 +245,8 @@ class BettingBacktester:
 
             model_prob = signal.metadata.get("model_prob", 0.5)
             implied_prob = signal.metadata.get("implied_prob", 0.5)
-            edge = model_prob - implied_prob
+            # LAY: edge = implied_prob - model_prob (bet against overpriced outcome)
+            edge = (implied_prob - model_prob) if signal.side == "LAY" else (model_prob - implied_prob)
             odds = signal.metadata.get("odds", -110)
 
             if edge <= self._betting.min_edge_pct:
@@ -260,7 +260,11 @@ class BettingBacktester:
                 continue
 
             # Determine outcome from the historical data
-            outcome = self._determine_outcome(features, i)
+            raw_outcome = self._determine_outcome(features, i)
+            # LAY bets: win when the event does NOT happen (reverse outcome)
+            outcome = "win" if raw_outcome == "loss" and signal.side == "LAY" else (
+                "loss" if raw_outcome == "win" and signal.side == "LAY" else raw_outcome
+            )
 
             decimal_odds = self._american_to_decimal(odds)
             if outcome == "win":
@@ -327,25 +331,43 @@ class BettingBacktester:
 
             model_prob = signal.metadata.get("model_prob", 0.5)
             implied_prob = signal.metadata.get("implied_prob", 0.5)
-            edge = model_prob - implied_prob
+            # LAY: edge = implied_prob - model_prob (bet against overpriced outcome)
+            edge = (implied_prob - model_prob) if signal.side == "LAY" else (model_prob - implied_prob)
             odds = signal.metadata.get("odds", -110)
 
             if edge <= self._betting.min_edge_pct:
                 continue
 
             stake = min(flat_stake, bankroll)
-            outcome = self._determine_outcome(features, i)
+            raw_outcome = self._determine_outcome(features, i)
+            # Reverse outcome for LAY — layer wins when selection loses
+            outcome = (
+                "win" if raw_outcome == "loss" and signal.side == "LAY"
+                else "loss" if raw_outcome == "win" and signal.side == "LAY"
+                else raw_outcome
+            )
 
             decimal_odds = self._american_to_decimal(odds)
             if outcome == "win":
-                payout = stake * decimal_odds
-                pnl = payout - stake
+                if signal.side == "LAY":
+                    # LAY win: liability returned + backer's stake as profit
+                    lay_liability = stake * (decimal_odds - 1)
+                    payout = lay_liability + stake
+                    pnl = stake
+                else:
+                    payout = stake * decimal_odds
+                    pnl = payout - stake
             elif outcome == "void":
                 payout = stake
                 pnl = 0.0
-            else:
-                payout = 0.0
-                pnl = -stake
+            else:  # loss
+                if signal.side == "LAY":
+                    # LAY loss: layer pays the liability
+                    payout = 0.0
+                    pnl = -stake * (decimal_odds - 1)
+                else:
+                    payout = 0.0
+                    pnl = -stake
 
             bankroll = bankroll - stake + payout
             bankroll_history.append((features.index[i], bankroll))
@@ -414,12 +436,12 @@ class BettingBacktester:
         Positive CLV = line moved toward our bet (we beat the market).
         CLV = bet_implied_prob - close_implied_prob
 
-        Uses the last row's implied probability as the "closing line" proxy.
+        Uses the future rows (up to 5 ahead) as closing-line proxy.
+        Falls back to bet_implied_prob if no future rows available.
         """
-        close_prob = features.get("prob_home", pd.Series([bet_implied_prob])).iloc[-1]
-        close_prob = float(close_prob) if not np.isnan(close_prob) else bet_implied_prob
+        close_prob = bet_implied_prob
 
-        if idx < len(features) - 5:
+        if idx < len(features) - 1:
             future_window = features.iloc[idx + 1:min(idx + 6, len(features))]
             if "prob_home" in future_window.columns:
                 future_probs = future_window["prob_home"].dropna()

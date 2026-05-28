@@ -65,7 +65,7 @@ class TradeExecutor:
 
         # Paper trading state
         self._wallet = PaperWallet(
-            initial_balance=10_000.0,
+            initial_balance=self._settings.trading.initial_paper_balance,
             base_currency="USDT",
             fee_rate=self._settings.backtesting.transaction_fee,
             slippage=self._settings.backtesting.slippage,
@@ -77,12 +77,12 @@ class TradeExecutor:
     # ------------------------------------------------------------------
 
     def _paper_price(self, symbol: str) -> float:
-        """Fetch live ticker price for paper position valuation."""
-        try:
-            ticker = self._exchange.fetch_ticker(symbol)
-            return ticker["last"]
-        except Exception:
-            return 0.0
+        """Fetch live ticker price for paper position valuation. Raises on failure."""
+        ticker = self._exchange.fetch_ticker(symbol)
+        price = ticker.get("last")
+        if price is None or price <= 0:
+            raise ValueError(f"Invalid ticker price {price} for {symbol}")
+        return price
 
     # ------------------------------------------------------------------
     # Price helpers
@@ -120,6 +120,17 @@ class TradeExecutor:
             Order result dict with ``order_id``, ``symbol``, ``side``,
             ``amount``, ``price``, ``fee``, ``timestamp``, and ``status``.
         """
+        # Validate required signal fields
+        symbol = signal.get("symbol", "")
+        side = signal.get("side", "")
+        if not symbol or not side:
+            return {
+                "order_id": None,
+                "status": "rejected",
+                "reason": f"Missing required field(s): symbol={symbol!r}, side={side!r}",
+                "symbol": symbol,
+            }
+
         # Build portfolio snapshot for risk check
         portfolio = self._get_portfolio_state()
         validation = self.risk_manager.validate_trade(signal, portfolio)
@@ -134,34 +145,63 @@ class TradeExecutor:
             }
 
         # Adjust size if risk manager capped it
-        adjusted_signal = {**signal, "amount": validation.adjusted_size}
+        adjusted_amount = validation.adjusted_size
+        if adjusted_amount <= 0:
+            return {
+                "order_id": None,
+                "status": "rejected",
+                "reason": f"Adjusted size is {adjusted_amount} (zero or negative)",
+                "symbol": signal.get("symbol", ""),
+            }
+        adjusted_signal = {**signal, "amount": adjusted_amount}
         order_type = adjusted_signal.get("order_type", "market")
 
         if order_type == "limit":
+            limit_price = adjusted_signal.get("price", 0)
+            if limit_price <= 0:
+                return self._error_result(
+                    adjusted_signal["symbol"],
+                    adjusted_signal["side"],
+                    f"Limit order requires positive price, got {limit_price}",
+                )
             result = self._place_limit_order(
                 adjusted_signal["symbol"],
                 adjusted_signal["side"],
-                adjusted_signal["amount"],
-                adjusted_signal["price"],
+                adjusted_amount,
+                limit_price,
             )
         else:
             result = self._place_market_order(
                 adjusted_signal["symbol"],
                 adjusted_signal["side"],
-                adjusted_signal["amount"],
+                adjusted_amount,
             )
 
         if not self.paper_mode:
             self._order_history.append(result)
-        logger.info(
-            "Trade EXECUTED: %s %s %.6f %s @ %.2f  [%s]",
-            result["side"],
-            result["symbol"],
-            result["filled_amount"],
-            result["symbol"].split("/")[0],
-            result["price"],
-            result["status"],
-        )
+
+        status = result.get("status", "unknown")
+        if status == "filled":
+            logger.info(
+                "Trade EXECUTED: %s %s %.6f %s @ %.2f  [%s]",
+                result.get("side", "?"), result.get("symbol", "?"),
+                result.get("amount", 0), result.get("order_id", "?"),
+                result.get("price", 0), status,
+            )
+        elif status == "partial":
+            logger.warning(
+                "Trade PARTIAL: %s %s %.6f %s @ %.2f  [%s]",
+                result.get("side", "?"), result.get("symbol", "?"),
+                result.get("amount", 0), result.get("order_id", "?"),
+                result.get("price", 0), status,
+            )
+        else:
+            logger.error(
+                "Trade FAILED: %s %s %s — status=%s reason=%s",
+                result.get("side", "?"), result.get("symbol", "?"),
+                result.get("order_id", "?"), status,
+                result.get("reason", "unknown"),
+            )
         return result
 
     def _place_market_order(
@@ -174,17 +214,25 @@ class TradeExecutor:
             side: ``"buy"`` or ``"sell"``.
             amount_quote: Order size in quote currency.
         """
+        if amount_quote <= 0:
+            return self._error_result(symbol, side, f"Invalid amount {amount_quote}")
+
         if self.paper_mode:
             try:
                 ticker = self._exchange.fetch_ticker(symbol)
-                price = ticker["ask"] if side == "buy" else ticker["bid"]
-            except Exception:
-                price = 0.0
+                price = ticker.get("ask") if side == "buy" else ticker.get("bid")
+                if price is None or price <= 0:
+                    return self._error_result(symbol, side, f"Invalid price {price} for {symbol}")
+            except Exception as exc:
+                logger.error("Cannot fetch price for paper order on %s: %s", symbol, exc)
+                return self._error_result(symbol, side, f"Price fetch failed: {exc}")
             return self._wallet.simulate_order(symbol, side, amount_quote, price, order_type="market")
 
         try:
             ticker = self._exchange.fetch_ticker(symbol)
-            price = ticker["ask"] if side == "buy" else ticker["bid"]
+            price = ticker.get("ask") if side == "buy" else ticker.get("bid")
+            if price is None or price <= 0:
+                return self._error_result(symbol, side, f"Invalid price {price} for {symbol}")
             base_amount = amount_quote / price
 
             order = self._exchange.create_order(
@@ -203,6 +251,11 @@ class TradeExecutor:
         self, symbol: str, side: str, amount_quote: float, price: float
     ) -> Dict:
         """Place a limit order."""
+        if price <= 0:
+            return self._error_result(symbol, side, f"Invalid limit price {price}")
+        if amount_quote <= 0:
+            return self._error_result(symbol, side, f"Invalid amount {amount_quote}")
+
         if self.paper_mode:
             return self._wallet.simulate_order(symbol, side, amount_quote, price, order_type="limit")
 
@@ -255,17 +308,22 @@ class TradeExecutor:
         """Return account balances keyed by asset."""
         if self.paper_mode:
             return self._wallet.get_balance()
+        _META_KEYS = {"info", "free", "used", "total", "timestamp", "datetime"}
         try:
             raw = self._exchange.fetch_balance()
-            return {
-                asset: {
-                    "free": float(raw.get(asset, {}).get("free", 0)),
-                    "used": float(raw.get(asset, {}).get("used", 0)),
-                    "total": float(raw.get(asset, {}).get("total", 0)),
-                }
-                for asset in raw.get("info", {})
-                if raw.get(asset, {}).get("total", 0)
-            }
+            result: Dict[str, Dict[str, float]] = {}
+            for asset in raw:
+                if asset in _META_KEYS or not isinstance(raw.get(asset), dict):
+                    continue
+                data = raw[asset]
+                total = float(data.get("total", 0) or 0)
+                if total > 0:
+                    result[asset] = {
+                        "free": float(data.get("free", 0) or 0),
+                        "used": float(data.get("used", 0) or 0),
+                        "total": total,
+                    }
+            return result
         except ccxt.BaseError as exc:
             logger.error("Failed to fetch balance: %s", exc)
             return {}
@@ -275,9 +333,44 @@ class TradeExecutor:
         if self.paper_mode:
             return self._wallet.get_positions(price_provider=self._paper_price)
         try:
-            return self._exchange.fetch_positions()
+            positions = self._exchange.fetch_positions()
+            if positions:
+                return positions
         except (ccxt.BaseError, AttributeError):
+            pass
+        # Spot exchanges don't support fetch_positions — derive from balance
+        return self._derive_positions_from_balance()
+
+    def _derive_positions_from_balance(self) -> List[Dict]:
+        """For spot exchanges, construct positions from non-zero asset balances."""
+        try:
+            balance = self._exchange.fetch_balance()
+        except Exception:
             return []
+        _META_KEYS = {"info", "free", "used", "total", "timestamp", "datetime"}
+        quote = "USDT"
+        positions: List[Dict] = []
+        for asset, data in balance.items():
+            if asset in _META_KEYS or not isinstance(data, dict):
+                continue
+            total = float(data.get("total", 0) or 0)
+            if total <= 0 or asset == quote:
+                continue
+            symbol = f"{asset}/{quote}"
+            try:
+                ticker = self._exchange.fetch_ticker(symbol)
+                price = float(ticker.get("last", 0) or 0)
+            except Exception:
+                price = 0.0
+            positions.append({
+                "symbol": symbol,
+                "base_amount": total,
+                "entry_price": price,
+                "current_price": price,
+                "unrealized_pnl": 0.0,  # spot wallet lacks cost-basis history
+                "side": "buy",
+            })
+        return positions
 
     # ------------------------------------------------------------------
     # Position closing
@@ -289,7 +382,8 @@ class TradeExecutor:
             try:
                 price = self._paper_price(symbol)
             except Exception:
-                price = 0.0
+                logger.error("Cannot close %s: price fetch failed", symbol)
+                return {"status": "error", "symbol": symbol, "reason": "price_fetch_failed"}
             result = self._wallet.close_position(symbol, price)
             return result or {"status": "no_position", "symbol": symbol}
 
@@ -299,7 +393,9 @@ class TradeExecutor:
             return {"status": "no_position", "symbol": symbol}
 
         side = "sell" if target[0].get("side") in ("buy", "long") else "buy"
-        amount = sum(abs(p.get("base_amount", p.get("contracts", 0))) for p in target)
+        amount = sum(abs(p.get("base_amount", p.get("contracts", 0) or 0)) for p in target)
+        if amount <= 0:
+            return {"status": "error", "symbol": symbol, "reason": "zero_amount"}
         try:
             order = self._exchange.create_order(symbol, "market", side, amount)
             return self._normalise_order(order)
@@ -335,6 +431,19 @@ class TradeExecutor:
 
     def _normalise_order(self, order: Dict) -> Dict:
         """Normalise a ccxt order response to a consistent format."""
+        fee_info = order.get("fee", {})
+        if isinstance(fee_info, dict):
+            fee_cost = float(fee_info.get("cost", 0) or 0)
+            fee_currency = fee_info.get("currency", "")
+            # If fee is in the base asset (e.g., BTC fee on buy), convert to
+            # quote currency using the fill price so downstream PnL is correct.
+            base = order.get("symbol", "").split("/")[0] if order.get("symbol") else ""
+            price = order.get("average", order.get("price", 0)) or 0
+            if base and fee_currency and fee_currency == base and price > 0:
+                fee_cost = round(fee_cost * float(price), 8)
+        else:
+            fee_cost = 0.0
+
         return {
             "order_id": order.get("id", ""),
             "symbol": order.get("symbol", ""),
@@ -343,7 +452,7 @@ class TradeExecutor:
             "requested_amount": order.get("amount", 0),
             "filled_amount": order.get("filled", 0),
             "price": order.get("average", order.get("price", 0)),
-            "fee": order.get("fee", {}).get("cost", 0) if isinstance(order.get("fee"), dict) else 0,
+            "fee": fee_cost,
             "timestamp": order.get("datetime", datetime.now(timezone.utc).isoformat()),
             "status": order.get("status", "unknown"),
             "paper": False,
@@ -364,12 +473,16 @@ class TradeExecutor:
         """Build a portfolio state snapshot for risk validation."""
         balance = self.get_balance()
         usdt = balance.get("USDT", {}).get("total", 0)
-        positions = self.get_positions() if self.paper_mode else []
-        equity = usdt + sum(p.get("unrealized_pnl", 0) for p in positions)
+        positions = self.get_positions()
+        equity = usdt + sum(
+            p.get("base_amount", 0) * p.get("entry_price", 0) + p.get("unrealized_pnl", 0)
+            for p in positions
+        )
 
         return PortfolioState(
             balance=usdt,
             equity=equity,
             open_positions=positions,
-            daily_pnl=getattr(self.risk_manager, "_daily_pnl", 0.0),
+            daily_pnl=getattr(self.risk_manager, "daily_pnl",
+                              getattr(self.risk_manager, "_daily_pnl", 0.0)),
         )

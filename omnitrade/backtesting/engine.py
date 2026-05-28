@@ -184,12 +184,13 @@ class BacktestEngine:
         data: pd.DataFrame,
         n_simulations: int = 1000,
         noise_std: float = 0.01,
+        seed: Optional[int] = None,
     ) -> BacktestResult:
         """Run Monte Carlo simulations to estimate PnL distributions.
 
-        Creates synthetic price paths by adding Gaussian noise to historical
-        close prices, re-runs the strategy on each path, and aggregates
-        the distribution of outcomes.
+        Creates synthetic price paths by adding Student-t noise (fat-tailed)
+        to historical close prices, re-runs the strategy on each path, and
+        aggregates the distribution of outcomes.
 
         Parameters
         ----------
@@ -200,7 +201,7 @@ class BacktestEngine:
         n_simulations:
             Number of synthetic price paths to simulate (default 1000).
         noise_std:
-            Standard deviation of multiplicative Gaussian noise applied to
+            Scale of multiplicative Student-t noise (df=4) applied to
             close prices on each bar (default 0.01 = 1 %).
 
         Returns
@@ -215,19 +216,31 @@ class BacktestEngine:
             return self._empty_result()
 
         # Normalise index to datetime
-        data_copy = data.copy()
+        data_copy = data.copy(deep=True)
         if "timestamp" in data_copy.columns and not isinstance(data_copy.index, pd.DatetimeIndex):
             data_copy = data_copy.set_index("timestamp")
 
         close_raw = data_copy["close"].values.astype(float)
         sim_returns: List[float] = []
         sim_sharpes: List[float] = []
+        sim_max_dds: List[float] = []
+        sim_win_rates: List[float] = []
+        sim_profit_factors: List[float] = []
+
+        rng = np.random.default_rng(seed)
 
         for _ in range(n_simulations):
-            # Multiplicative Gaussian noise creates a synthetic price path
-            noise = np.random.normal(0.0, noise_std, size=len(close_raw))
+            # Student-t noise (df=4) on log-returns, compounded forward
+            log_close = np.log(close_raw)
+            log_returns = np.diff(log_close)
+            # Student-t noise with df=4, normalized to unit variance
+            noise = rng.standard_t(4, size=len(log_returns)) / np.sqrt(2) * noise_std
+            sim_log_close = np.zeros_like(close_raw)
+            sim_log_close[0] = log_close[0]
+            for j in range(1, len(close_raw)):
+                sim_log_close[j] = sim_log_close[j - 1] + log_returns[j - 1] + noise[j - 1]
             sim_data = data_copy.copy()
-            sim_data["close"] = close_raw * (1.0 + noise)
+            sim_data["close"] = np.exp(sim_log_close)
 
             self._reset()
 
@@ -257,6 +270,9 @@ class BacktestEngine:
 
             sim_returns.append(metrics["total_return"])
             sim_sharpes.append(metrics["sharpe_ratio"])
+            sim_max_dds.append(metrics["max_drawdown"])
+            sim_win_rates.append(metrics["win_rate"])
+            sim_profit_factors.append(metrics["profit_factor"])
 
         # Compute Monte Carlo aggregates
         returns_arr = np.array(sim_returns)
@@ -280,12 +296,12 @@ class BacktestEngine:
 
         result = BacktestResult(
             total_return=expected_return,
-            sharpe_ratio=float(np.mean(sim_sharpes)),
-            max_drawdown=0.0,
-            win_rate=0.0,
+            sharpe_ratio=float(np.nanmean(sim_sharpes)),
+            max_drawdown=float(np.nanmedian(sim_max_dds)) if sim_max_dds else 0.0,
+            win_rate=float(np.nanmean(sim_win_rates)) if sim_win_rates else 0.0,
             total_trades=0,
             avg_trade_return=0.0,
-            profit_factor=0.0,
+            profit_factor=float(np.nanmedian(sim_profit_factors)) if sim_profit_factors else 0.0,
             calmar_ratio=0.0,
             monte_carlo=monte_carlo,
         )
@@ -417,24 +433,32 @@ class BacktestEngine:
         if side == "buy":
             cost = amount * adjusted_price + fee
             if cost > self._balance:
-                # Adjust amount to what we can afford
-                amount = (self._balance - fee) / adjusted_price
+                # Exact constrained amount: balance / (price_with_slippage + fee)
+                amount = self._balance / (adjusted_price + self._transaction_fee * price)
                 if amount <= 0:
                     return None
-                cost = amount * adjusted_price + fee
                 fee = abs(amount * self._transaction_fee * price)
+                cost = amount * adjusted_price + fee
 
             self._balance -= cost
-            # If we were short, this partially/fully closes the short first
+            # If we were short, this partially/fully closes the short first.
+            # PnL already captured by short-open proceeds minus buyback cost;
+            # no separate balance adjustment needed.
             if self._position < 0:
                 pnl = abs(min(amount, abs(self._position))) * (self._entry_price - adjusted_price)
-                self._balance += pnl
             else:
                 pnl = 0.0
 
+            position_prev = self._position
             self._position += amount
             if self._position > 0:
-                self._entry_price = adjusted_price
+                if position_prev > 0:
+                    # Weighted average cost basis for pyramiding
+                    self._entry_price = (
+                        (position_prev * self._entry_price) + (amount * adjusted_price)
+                    ) / (position_prev + amount)
+                else:
+                    self._entry_price = adjusted_price
 
             trade = Trade(
                 timestamp=timestamp,
@@ -449,18 +473,29 @@ class BacktestEngine:
 
         elif side == "sell":
             if self._position <= 0 and amount > 0:
-                # Opening a short position
+                # Opening or adding to a short position — credit sale proceeds
+                if self._position < 0:
+                    # Weighted average cost basis for short pyramiding
+                    prev_short = abs(self._position)
+                    self._entry_price = (
+                        (prev_short * self._entry_price) + (amount * adjusted_price)
+                    ) / (prev_short + amount)
+                else:
+                    self._entry_price = adjusted_price
                 self._position -= amount
-                self._entry_price = adjusted_price
+                self._balance += amount * adjusted_price - fee
                 pnl = 0.0
             elif self._position > 0:
                 # Closing/reducing a long position
                 sell_amount = min(amount, self._position)
                 pnl = sell_amount * (adjusted_price - self._entry_price)
-                self._balance += sell_amount * adjusted_price - fee
+                adjusted_fee = abs(sell_amount * self._transaction_fee * price)
+                self._balance += sell_amount * adjusted_price - adjusted_fee
                 self._position -= sell_amount
                 if self._position == 0:
                     self._entry_price = 0.0
+                amount = sell_amount
+                fee = adjusted_fee
             else:
                 return None
 
@@ -472,7 +507,7 @@ class BacktestEngine:
                 amount=amount,
                 fee=fee,
                 pnl=pnl,
-                balance=self._balance,
+                balance=self._balance + (self._position * adjusted_price if self._position < 0 else 0),
             )
 
         if trade is not None:
@@ -496,7 +531,7 @@ class BacktestEngine:
             adjusted_price = self._apply_fees_and_slippage(price, "buy")
             pnl = abs(self._position) * (self._entry_price - adjusted_price)
             fee = abs(self._position * self._transaction_fee * price)
-            self._balance += pnl - fee
+            self._balance -= abs(self._position) * adjusted_price + fee
 
         trade = Trade(
             timestamp=timestamp,
@@ -548,7 +583,10 @@ class BacktestEngine:
         equity_curve: pd.Series,
     ) -> Dict[str, float]:
         """Compute all performance metrics from the trade list and equity curve."""
-        total_return = (equity_curve.iloc[-1] / self._initial_balance) - 1.0 if len(equity_curve) > 0 else 0.0
+        if self._initial_balance <= 0:
+            total_return = 0.0
+        else:
+            total_return = (equity_curve.iloc[-1] / self._initial_balance) - 1.0 if len(equity_curve) > 0 else 0.0
 
         returns = equity_curve.pct_change().dropna()
 
@@ -568,19 +606,21 @@ class BacktestEngine:
         # Calmar ratio: annualised return / max drawdown
         if len(equity_curve) >= 2:
             n_periods = len(equity_curve)
-            # Assume daily data if we cannot infer frequency
             try:
                 freq = pd.infer_freq(equity_curve.index)
                 if freq and "H" in str(freq).upper():
-                    annualisation_factor = 365 * 24 / max(n_periods, 1)
+                    periods_per_year = 365 * 24
                 elif freq and "T" in str(freq).upper():
-                    annualisation_factor = 365 * 24 * 60 / max(n_periods, 1)
+                    periods_per_year = 365 * 24 * 60
                 else:
-                    annualisation_factor = 365 / max(n_periods, 1)
+                    periods_per_year = 252  # default: trading days
             except (TypeError, ValueError):
-                annualisation_factor = 365 / max(n_periods, 1)
-
-            annualised_return = (1.0 + total_return) ** annualisation_factor - 1.0
+                periods_per_year = 252
+            annualisation_factor = periods_per_year / max(n_periods, 1)
+            if total_return <= -1.0:
+                annualised_return = -1.0
+            else:
+                annualised_return = (1.0 + total_return) ** annualisation_factor - 1.0
         else:
             annualised_return = 0.0
 
@@ -620,7 +660,7 @@ class BacktestEngine:
         float
             Annualised Sharpe ratio; 0.0 if insufficient data.
         """
-        if returns.empty or returns.std() == 0:
+        if returns.empty or len(returns) < 2 or returns.std() == 0:
             return 0.0
 
         excess = returns.mean() - risk_free_rate / periods_per_year
@@ -666,7 +706,7 @@ class BacktestEngine:
         gross_loss = abs(sum(t.pnl for t in trades if t.pnl < 0))
 
         if gross_loss == 0:
-            return float("inf") if gross_profit > 0 else 0.0
+            return 1e10 if gross_profit > 0 else 0.0
         return gross_profit / gross_loss
 
     # ------------------------------------------------------------------ #

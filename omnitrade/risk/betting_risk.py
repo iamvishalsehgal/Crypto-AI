@@ -159,6 +159,18 @@ class BettingRiskManager:
                 reason=f"Halted: {self._halt_reason}", risk_score=1.0,
             )
 
+        # Validate probability ranges
+        if not (0.0 <= model_prob <= 1.0) or np.isnan(model_prob):
+            return BetValidation(
+                approved=False, adjusted_stake=0.0,
+                reason=f"Invalid model_prob: {model_prob}", risk_score=1.0,
+            )
+        if not (0.0 <= implied_prob <= 1.0) or np.isnan(implied_prob):
+            return BetValidation(
+                approved=False, adjusted_stake=0.0,
+                reason=f"Invalid implied_prob: {implied_prob}", risk_score=1.0,
+            )
+
         if bankroll <= 0:
             self._halt("Bankroll exhausted", bankroll)
             return BetValidation(
@@ -197,7 +209,11 @@ class BettingRiskManager:
             )
 
         odds_decimal = american_to_decimal(odds_american)
-        full_kelly = self.kelly_stake(bankroll, model_prob, odds_decimal)
+        # Use fair (de-vigged) odds for Kelly: 1/implied_prob.
+        # Raw decimal odds include the bookmaker's vig, which overstates
+        # the edge and causes systematic overbetting.
+        fair_odds = 1.0 / max(implied_prob, 1e-10) if implied_prob > 0 else odds_decimal
+        full_kelly = self.kelly_stake(bankroll, model_prob, fair_odds)
         stake = self.adjusted_stake(full_kelly, bankroll)
 
         if stake <= 0:
@@ -206,14 +222,16 @@ class BettingRiskManager:
                 reason="Kelly fraction <= 0 (no edge)", risk_score=0.3,
             )
 
-        if sport_key and sport_key in self._sport_exposure:
-            current_exposure = self._sport_exposure[sport_key]
-            if current_exposure + stake > bankroll * 0.40:
-                return BetValidation(
-                    approved=False, adjusted_stake=0.0,
-                    reason=f"Sport exposure cap reached for {sport_key}",
-                    risk_score=0.8,
-                )
+        # Always track exposure — empty sport_key → "unknown" bucket so it
+        # can't bypass the 40% concentration cap.
+        effective_key = sport_key.strip() if sport_key else "unknown"
+        current_exposure = self._sport_exposure.get(effective_key, 0)
+        if current_exposure + stake > bankroll * 0.40:
+            return BetValidation(
+                approved=False, adjusted_stake=0.0,
+                reason=f"Sport exposure cap reached for {effective_key}",
+                risk_score=0.8,
+            )
 
         return BetValidation(
             approved=True,
@@ -229,8 +247,8 @@ class BettingRiskManager:
     def record_bet(self, symbol: str, stake: float, sport_key: str = "") -> None:
         self._daily_stakes_count += 1
         self._daily_stake_total += stake
-        if sport_key:
-            self._sport_exposure[sport_key] = self._sport_exposure.get(sport_key, 0) + stake
+        effective_key = sport_key.strip() if sport_key else "unknown"
+        self._sport_exposure[effective_key] = self._sport_exposure.get(effective_key, 0) + stake
 
     def record_win(self) -> None:
         self._consecutive_losses = 0
@@ -250,6 +268,7 @@ class BettingRiskManager:
         self._daily_stakes_count = 0
         self._daily_stake_total = 0.0
         self._consecutive_losses = 0
+        self._sport_exposure.clear()
         if self._safety is not None:
             self._safety.reset_daily()
         else:
