@@ -61,7 +61,9 @@ class StockDataCollector:
 
         cache_key = f"{symbol}:{interval}:{period_str}"
         if cache_key in self._cache:
-            return self._cache[cache_key].copy()
+            cached_ts, cached_df = self._cache[cache_key]
+            if time.time() - cached_ts < 60:  # 60s TTL
+                return cached_df.copy()
 
         try:
             ticker = yf.Ticker(symbol)
@@ -95,7 +97,7 @@ class StockDataCollector:
 
         if len(self._cache) >= self._cache_maxsize:
             self._cache.pop(next(iter(self._cache)), None)
-        self._cache[cache_key] = df.copy()
+        self._cache[cache_key] = (time.time(), df.copy())
         logger.info("Fetched %d OHLCV candles for %s", len(df), symbol)
         return df
 

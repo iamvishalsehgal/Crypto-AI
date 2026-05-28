@@ -209,18 +209,32 @@ class MongoDBStorage:
 
         for _, row in data.iterrows():
             ts = row["timestamp"]
-            if isinstance(ts, (int, float)):
+            if isinstance(ts, pd.Timestamp):
+                ts = ts.to_pydatetime()
+            elif isinstance(ts, (int, float)):
                 ts = datetime.fromtimestamp(ts / 1000.0, tz=timezone.utc)
+
+            # Skip rows with NaN in any OHLCV field, or missing columns
+            try:
+                o, h, l, c, v = (
+                    float(row["open"]), float(row["high"]), float(row["low"]),
+                    float(row["close"]), float(row["volume"]),
+                )
+            except KeyError as e:
+                logger.warning("Skipping OHLCV row missing column %s for %s", e, symbol)
+                continue
+            if any(pd.isna(x) for x in (o, h, l, c, v)):
+                continue
 
             doc = {
                 "symbol": symbol,
                 "timeframe": timeframe,
                 "timestamp": ts,
-                "open": float(row["open"]),
-                "high": float(row["high"]),
-                "low": float(row["low"]),
-                "close": float(row["close"]),
-                "volume": float(row["volume"]),
+                "open": o,
+                "high": h,
+                "low": l,
+                "close": c,
+                "volume": v,
             }
 
             result = coll.update_one(
@@ -506,10 +520,12 @@ class MongoDBStorage:
             metrics: Dict of metric names to values (accuracy, loss, etc.).
         """
         coll = self._collection(_COLL_MODEL_METRICS)
+        # Filter NaN values that would poison queries
+        clean_metrics = {k: v for k, v in metrics.items() if not (isinstance(v, float) and (v != v))}
         doc = {
             "model_name": model_name,
             "timestamp": datetime.now(timezone.utc),
-            **metrics,
+            **clean_metrics,
         }
         coll.insert_one(doc)
         logger.info("Stored metrics for model '%s'.", model_name)

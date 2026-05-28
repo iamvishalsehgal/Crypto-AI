@@ -199,7 +199,8 @@ class BettingDataCollector:
                     logger.info("Odds API history requires paid tier — using ESPN fallback")
                 else:
                     resp.raise_for_status()
-                    data = resp.json().get("data", [])
+                    body = resp.json()
+                    data = body.get("data", []) if isinstance(body, dict) else body
                     if data:
                         df = self._parse_odds_history(data)
                         self._cache[cache_key] = {"ts": time.time(), "data": df}
@@ -361,7 +362,7 @@ class BettingDataCollector:
             resp.raise_for_status()
             data = resp.json()
         except requests.RequestException as exc:
-            logger.error("Live scores failed for %s: %s", type(exc).__name__)
+            logger.error("Live scores failed for %s: %s", sport_key, type(exc).__name__)
             return pd.DataFrame()
 
         if not data:

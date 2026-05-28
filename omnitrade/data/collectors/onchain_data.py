@@ -459,10 +459,16 @@ class OnChainCollector:
 
             for tx in raw_transfers:
                 value = tx.get("value") or 0
-                # Rough USD filter (caller should refine with price feed)
-                eth_price = self._settings.onchain.eth_price_estimate
-                if value >= min_value_usd / max(eth_price, 1.0):
-                    transfers.append(
+                category = tx.get("category", "")
+                # ERC20 token value is in token units, not ETH — skip USD filter
+                # since we don't have a per-token price feed here.
+                if category == "erc20":
+                    pass  # keep all ERC20 transfers (caller should filter by token)
+                else:
+                    eth_price = self._settings.onchain.eth_price_estimate
+                    if value < min_value_usd / max(eth_price, 1.0):
+                        continue
+                transfers.append(
                         {
                             "hash": tx.get("hash"),
                             "from": tx.get("from"),

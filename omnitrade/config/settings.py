@@ -65,8 +65,8 @@ class TradingSettings(BaseSettings):
     max_position_size: float = Field(
         default=0.10, description="Maximum fraction of portfolio per position"
     )
-    stop_loss: float = Field(default=0.02, description="Stop-loss fraction of portfolio")
-    take_profit: float = Field(default=0.04, description="Take-profit fraction of portfolio")
+    stop_loss: float = Field(default=0.02, description="Stop-loss as fraction of position value")
+    take_profit: float = Field(default=0.04, description="Take-profit as fraction of position value")
     max_daily_drawdown: float = Field(
         default=0.05, description="Maximum allowed daily drawdown fraction"
     )
@@ -595,6 +595,12 @@ class Settings(BaseSettings):
                     f"ASSET_ENABLED_ASSETS contains invalid type {at!r}. "
                     f"Must be one of {valid_types}"
                 )
+
+        # ── 6. Live trading two-factor gate ──────────────────────────────
+        if self.trading_mode == "live" and self.live_trading_confirmed != "true":
+            errors.append(
+                "LIVE_TRADING_CONFIRMED must be 'true' when TRADING_MODE='live'"
+            )
 
         # ── Report results ──────────────────────────────────────────────
         if errors:

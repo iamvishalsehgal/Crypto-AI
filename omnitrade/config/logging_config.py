@@ -9,6 +9,11 @@ import logging
 import os
 from logging.handlers import RotatingFileHandler
 
+# Guard against repeated re-initialisation.
+_configured: bool = False
+_configured_structured: bool = False
+_configured_name: str = ""
+
 # Directory where log files are written.
 _LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "logs")
 
@@ -55,15 +60,21 @@ def setup_logging(
     Returns:
         A fully configured :class:`logging.Logger` instance.
     """
+    global _configured, _configured_structured, _configured_name
+
+    # Skip re-init if already configured with same name and structured mode
+    if _configured and _configured_structured == structured and _configured_name == name:
+        return logging.getLogger(name)
+
     log_dir = log_dir or _LOG_DIR
     os.makedirs(log_dir, exist_ok=True)
 
     logger = logging.getLogger(name)
 
-    # Avoid duplicate handlers when ``setup_logging`` is called more than once
-    # (e.g. in tests or interactive sessions).
-    if logger.handlers:
-        return logger
+    # Remove existing handlers to ensure consistent formatter application
+    # (e.g. when get_logger() was called before setup_logging()).
+    for handler in list(logger.handlers):
+        logger.removeHandler(handler)
 
     logger.setLevel(logging.DEBUG)  # Let handlers decide what to emit.
 
@@ -93,6 +104,10 @@ def setup_logging(
     file_handler.setLevel(file_level)
     file_handler.setFormatter(formatter)
     logger.addHandler(file_handler)
+
+    _configured = True
+    _configured_structured = structured
+    _configured_name = name
 
     logger.debug("Logger '%s' initialised (console=%s, file=%s)", name, console_level, file_level)
 
