@@ -252,7 +252,7 @@ class WalkForwardValidator:
         if not results:
             return False
         n_profitable = sum(1 for wr in results if wr.out_sample_return > 0)
-        return n_profitable > len(results) / 2
+        return n_profitable >= len(results) / 2
 
     def plot_walk_forward(
         self,
@@ -405,7 +405,9 @@ class WalkForwardValidator:
             # Last window absorbs any remainder rows
             end_idx = (i + 1) * window_size if i < n_windows - 1 else n
 
-            split_idx = start_idx + int((end_idx - start_idx) * train_ratio)
+            split_idx = start_idx + int((end_idx - start_idx - embargo_periods) * train_ratio)
+            if split_idx < start_idx:
+                split_idx = start_idx
             # Ensure at least one row in test
             if split_idx >= end_idx:
                 split_idx = end_idx - 1

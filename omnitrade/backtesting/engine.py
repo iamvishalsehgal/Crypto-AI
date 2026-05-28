@@ -210,6 +210,12 @@ class BacktestEngine:
             Result whose ``monte_carlo`` field contains the simulation
             aggregate dict.  Primary metric fields hold the mean values
             across simulations.
+
+        .. note::
+            Only the ``close`` column is perturbed; all other feature
+            columns (e.g. RSI, MACD) retain their original values.
+            This makes the Monte Carlo a sensitivity test on price
+            rather than a full-path feature-consistent simulation.
         """
         if data.empty:
             logger.warning("Empty data provided to Monte Carlo; returning zero result")
@@ -226,6 +232,9 @@ class BacktestEngine:
         sim_max_dds: List[float] = []
         sim_win_rates: List[float] = []
         sim_profit_factors: List[float] = []
+        sim_trade_counts: List[float] = []
+        sim_avg_trade_returns: List[float] = []
+        sim_calmars: List[float] = []
 
         rng = np.random.default_rng(seed)
 
@@ -273,6 +282,11 @@ class BacktestEngine:
             sim_max_dds.append(metrics["max_drawdown"])
             sim_win_rates.append(metrics["win_rate"])
             sim_profit_factors.append(metrics["profit_factor"])
+            sim_trade_counts.append(float(len(self._trades)))
+            sim_avg_trade_returns.append(
+                float(np.mean([t.pnl for t in self._trades])) if self._trades else 0.0
+            )
+            sim_calmars.append(metrics["calmar_ratio"])
 
         # Compute Monte Carlo aggregates
         returns_arr = np.array(sim_returns)
@@ -299,10 +313,10 @@ class BacktestEngine:
             sharpe_ratio=float(np.nanmean(sim_sharpes)),
             max_drawdown=float(np.nanmedian(sim_max_dds)) if sim_max_dds else 0.0,
             win_rate=float(np.nanmean(sim_win_rates)) if sim_win_rates else 0.0,
-            total_trades=0,
-            avg_trade_return=0.0,
+            total_trades=int(round(np.nanmean(sim_trade_counts))) if sim_trade_counts else 0,
+            avg_trade_return=float(np.nanmean(sim_avg_trade_returns)) if sim_avg_trade_returns else 0.0,
             profit_factor=float(np.nanmedian(sim_profit_factors)) if sim_profit_factors else 0.0,
-            calmar_ratio=0.0,
+            calmar_ratio=float(np.nanmedian(sim_calmars)) if sim_calmars else 0.0,
             monte_carlo=monte_carlo,
         )
 

@@ -109,13 +109,13 @@ class OverfittingDetector:
         )
         return probability
 
-    def combinatorial_purged_cv(
+    def purged_cv(
         self,
         data: np.ndarray,
         n_splits: int = 10,
         embargo_pct: float = 0.01,
     ) -> List[Tuple[np.ndarray, np.ndarray]]:
-        """Generate combinatorial purged cross-validation splits.
+        """Generate sequential purged cross-validation splits.
 
         Each fold is used once as a test set while the rest form the training
         set.  An *embargo* region is removed between training and test folds to
@@ -241,7 +241,7 @@ class OverfittingDetector:
         deflated = self.deflated_sharpe_ratio(
             sharpe_observed=is_sharpe,
             sharpe_std=sharpe_std,
-            n_trials=max(n_strategy_variants, 1),
+            n_trials=max(n_strategy_variants, 2),
             skew=float(stats.skew(in_sample_returns)) if len(in_sample_returns) > 2 else 0.0,
             kurtosis=float(stats.kurtosis(in_sample_returns, fisher=False)) if len(in_sample_returns) > 3 else 3.0,
         )
@@ -296,6 +296,6 @@ class OverfittingDetector:
         excess = returns - risk_free_rate / periods_per_year
         mean = np.mean(excess)
         std = np.std(excess, ddof=1)
-        if std == 0:
+        if std == 0 or np.isnan(std) or np.isnan(mean):
             return 0.0
         return float(mean / std * np.sqrt(periods_per_year))

@@ -282,7 +282,7 @@ class BettingBacktester:
             peak = max(peak, bankroll)
 
             # CLV: compare bet-time implied prob to final implied prob
-            clv = self._compute_clv(features, i, implied_prob)
+            clv = self._compute_clv(features, i, implied_prob, signal.side)
 
             bets.append({
                 "idx": i,
@@ -430,11 +430,13 @@ class BettingBacktester:
         features: pd.DataFrame,
         idx: int,
         bet_implied_prob: float,
+        side: str = "BACK",
     ) -> float:
         """Compute Closing Line Value — how much the line moved in our favour.
 
         Positive CLV = line moved toward our bet (we beat the market).
-        CLV = bet_implied_prob - close_implied_prob
+        For BACK: close_prob - bet_implied_prob (we want prob to rise).
+        For LAY:  bet_implied_prob - close_prob (we want prob to fall).
 
         Uses the future rows (up to 5 ahead) as closing-line proxy.
         Falls back to bet_implied_prob if no future rows available.
@@ -448,7 +450,9 @@ class BettingBacktester:
                 if not future_probs.empty:
                     close_prob = float(future_probs.mean())
 
-        return bet_implied_prob - close_prob
+        if side == "LAY":
+            return bet_implied_prob - close_prob
+        return close_prob - bet_implied_prob
 
     # ------------------------------------------------------------------
     # Result assembly
