@@ -130,19 +130,32 @@ class TradingBot:
             self.betting_features = BettingFeatures(self._settings)
             self.betting_model = ValueBettingModel(self._settings)
 
+        # Sentiment collector (for sentiment signal model retraining)
+        self.sentiment_collector = None
+        try:
+            from omnitrade.data.collectors.sentiment_data import SentimentCollector
+            self.sentiment_collector = SentimentCollector(self._settings)
+        except Exception:
+            logger.info("Sentiment collector not available — skipping sentiment model")
+
         # ---- Ensemble ----
         self.ensemble = EnsembleVoter(self._settings)
 
         # JANUS meta-blender: softmax weight calibration with constraints,
         # disagreement penalty, and regime detection
         self.janus = JanusBlender(
-            model_types={"xgboost": "tree", "lightgbm": "tree", "lstm": "neural"},
+            model_types={
+                "xgboost": "tree", "lightgbm": "tree", "lstm": "neural",
+                "sentiment_signal": "tree",
+            },
         )
 
         # ---- Risk & Execution ----
         self.risk_manager = RiskManager(self._settings)
         self.safety = SafetyGuard(self._settings)
-        self.pnl_tracker = PnLTracker()
+        initial_balance = self._load_initial_balance()
+        self.pnl_tracker = PnLTracker(initial_balance=initial_balance)
+        self._settings.trading.initial_paper_balance = initial_balance
         self.circuit_breaker = CircuitBreaker(
             threshold=self._settings.safety.kill_on_consecutive_losses,
             cooldown=300,
@@ -165,6 +178,7 @@ class TradingBot:
         # ---- Load trained models ----
         self._crypto_xgb = None
         self._crypto_lgb = None
+        self._sentiment_signal = None
         self._load_saved_models()
 
         # ---- Monitoring ----
@@ -179,7 +193,36 @@ class TradingBot:
         self.retrainer = AutoRetrainer(self._settings)
         self.retrainer.load_retrain_state()
 
+        # Cold-start check: warn if no models loaded — bot runs on RSI fallback
+        loaded_models = self.ensemble.get_model_weights()
+        if not loaded_models:
+            logger.warning(
+                "COLD START: No trained models found in models/saved/. "
+                "Bot will use RSI heuristic until first retrain completes. "
+                "First retrain triggers within 60s of run()."
+            )
+            # Force immediate retrain even if state file has a timestamp
+            self.retrainer._last_retrain = 0.0
+
         logger.info("All components initialised — lanes: %s", self.router.get_status())
+
+    # ------------------------------------------------------------------
+    # Balance recovery
+    # ------------------------------------------------------------------
+
+    def _load_initial_balance(self) -> float:
+        """Load last known equity from status.json, fall back to config default."""
+        status_path = Path("reports/status.json")
+        try:
+            if status_path.exists():
+                data = json.loads(status_path.read_text())
+                equity = data.get("portfolio", {}).get("equity", 0)
+                if equity > 0:
+                    logger.info("Loaded initial balance from status.json: $%.2f", equity)
+                    return float(equity)
+        except (json.JSONDecodeError, OSError, ValueError):
+            logger.warning("Failed to load balance from status.json, using config default")
+        return self._settings.trading.initial_paper_balance
 
     # ------------------------------------------------------------------
     # Model loading
@@ -224,6 +267,21 @@ class TradingBot:
                     logger.info("Loaded crypto LSTM model from %s", lstm_path)
                 except Exception as exc:
                     logger.warning("Failed to load crypto LSTM: %s", exc)
+
+            # Sentiment signal model — trains on forward returns from sentiment features
+            sentiment_signal_path = models_dir / "sentiment_signal_model.pkl"
+            if sentiment_signal_path.exists():
+                try:
+                    from omnitrade.models.sentiment_signal_model import SentimentSignalModel
+                    self._sentiment_signal = SentimentSignalModel.load()
+                    if self._sentiment_signal._model is not None:
+                        self.ensemble.register_model("sentiment_signal", self._sentiment_signal)
+                        logger.info(
+                            "Loaded sentiment signal model (accuracy=%.4f)",
+                            self._sentiment_signal.accuracy,
+                        )
+                except Exception as exc:
+                    logger.warning("Failed to load sentiment signal model: %s", exc)
 
             # Load ensemble weights from config
             weights_path = project_root / "config" / "ensemble_weights.json"
@@ -403,16 +461,23 @@ class TradingBot:
         logger.info("Starting OmniTrade AI multi-agent pipeline in %s mode", self._mode.upper())
 
         lane_info = self.router.get_status()
+        loaded_models = self.ensemble.get_model_weights()
+        model_line = (
+            f"Models loaded: {', '.join(loaded_models.keys())}"
+            if loaded_models
+            else "Models: NONE (RSI fallback active — first retrain in <60s)"
+        )
         await self.notifier.send_message(
             f"OmniTrade AI started in {self._mode.upper()} mode\n"
             f"Lanes: {', '.join(lane_info['enabled_lanes'])}\n"
+            f"{model_line}\n"
             f"Crypto symbols: {', '.join(self._settings.exchange.supported_symbols)}\n"
             f"Stock tickers: {', '.join(self._settings.stock.supported_tickers)}"
         )
 
         # Reset daily risk counters
         unified_balance = self.router.get_unified_balance()
-        total_equity = unified_balance.get("total_usd_equivalent", 10_000)
+        total_equity = unified_balance.get("total_usd_equivalent", self.pnl_tracker.initial_balance)
         self.risk_manager.reset_daily(total_equity)
 
         # ── Event bus ────────────────────────────────────────────────
@@ -459,6 +524,17 @@ class TradingBot:
         )
         agents.append(risk_agent)
 
+        # Post-trade auditor — human-readable trade explanations
+        post_trade_auditor = None
+        try:
+            from omnitrade.monitoring.post_trade_audit import PostTradeAuditor
+            post_trade_auditor = PostTradeAuditor(
+                use_llm=bool(os.environ.get("OPENROUTER_API_KEY"))
+            )
+            logger.info("Post-trade auditor initialised (LLM=%s)", post_trade_auditor._use_llm)
+        except Exception:
+            pass
+
         # ExecutionAgent
         exec_agent = ExecutionAgent(
             bus=bus,
@@ -469,6 +545,7 @@ class TradingBot:
             pnl_tracker=self.pnl_tracker,
             risk_manager=self.risk_manager,
             janus=self.janus,
+            post_trade_auditor=post_trade_auditor,
         )
         agents.append(exec_agent)
 
@@ -499,6 +576,7 @@ class TradingBot:
                             ensemble=self.ensemble,
                             stock_models=self.stock_models,
                             betting_model=self.betting_model,
+                            sentiment_collector=self.sentiment_collector,
                         )
                 except Exception:
                     logger.exception("Auto-retrain failed")
@@ -707,7 +785,7 @@ class TradingBot:
         if self.ensemble.should_execute(signal_result, min_confidence=self._settings.trading.min_confidence):
             last_close = float(ohlcv["close"].iloc[-1])
             balance = self.router.stock_executor.get_balance() if self.router.stock_executor else {}
-            usd_total = balance.get("USD", {}).get("total", 10_000)
+            usd_total = balance.get("USD", {}).get("total", self.pnl_tracker.initial_balance)
             trade_amount = self.risk_manager.calculate_position_size(usd_total)
 
             signal = UnifiedSignal(

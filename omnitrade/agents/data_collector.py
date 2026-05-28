@@ -131,7 +131,7 @@ class DataCollectorAgent:
         if symbol not in self._candle_buffers:
             try:
                 rest_df = self._market.fetch_ohlcv(
-                    symbol, timeframe="1h", limit=_OHLCV_LOOKBACK
+                    symbol, timeframe="1m", limit=_OHLCV_LOOKBACK
                 )
                 if not rest_df.empty:
                     self._candle_buffers[symbol] = rest_df
@@ -201,18 +201,21 @@ class DataCollectorAgent:
         while True:
             try:
                 ohlcv = self._market.fetch_ohlcv(
-                    symbol, timeframe="1h", limit=_OHLCV_LOOKBACK
+                    symbol, timeframe="1m", limit=_OHLCV_LOOKBACK
                 )
                 if ohlcv is None or ohlcv.empty:
                     await asyncio.sleep(_REST_INTERVAL)
                     continue
 
+                order_book = await asyncio.to_thread(
+                    self._market.fetch_order_book, symbol
+                )
                 await self._bus.publish_market_data(
                     MarketDataEvent(
                         symbol=symbol,
                         asset_type="crypto",
                         ohlcv=ohlcv,
-                        order_book=self._market.fetch_order_book(symbol),
+                        order_book=order_book,
                     )
                 )
                 self._last_published[symbol] = asyncio.get_event_loop().time()

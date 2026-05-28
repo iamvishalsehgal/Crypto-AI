@@ -1,0 +1,80 @@
+[
+  {
+    "id": "task-data-collectors",
+    "key": "data-collectors",
+    "content": "Task completed: data-collectors (agent: claude-code)",
+    "namespace": "tasks",
+    "type": "task-outcome",
+    "metadata": {
+      "agent": "claude-code",
+      "success": true,
+      "quality": 0.9
+    },
+    "createdAt": 1778762690364
+  },
+  {
+    "id": "task-42014e696eb75c723a4aca4da5f4d872",
+    "key": "42014e696eb75c723a4aca4da5f4d872",
+    "content": "Task completed: 42014e696eb75c723a4aca4da5f4d872 (agent: claude-code)",
+    "namespace": "tasks",
+    "type": "task-outcome",
+    "metadata": {
+      "agent": "claude-code",
+      "success": true,
+      "quality": 0.95
+    },
+    "createdAt": 1778762700585
+  },
+  {
+    "id": "task-e86255e947d7ff2bd1e8554d34f9abcc",
+    "key": "e86255e947d7ff2bd1e8554d34f9abcc",
+    "content": "Task completed: e86255e947d7ff2bd1e8554d34f9abcc (agent: claude-code)",
+    "namespace": "tasks",
+    "type": "task-outcome",
+    "metadata": {
+      "agent": "claude-code",
+      "success": true,
+      "quality": 0.95
+    },
+    "createdAt": 1778762701517
+  },
+  {
+    "id": "task-d4fc01d6720027c7a6823b82aceff834",
+    "key": "d4fc01d6720027c7a6823b82aceff834",
+    "content": "Task completed: d4fc01d6720027c7a6823b82aceff834 (agent: claude-code)",
+    "namespace": "tasks",
+    "type": "task-outcome",
+    "metadata": {
+      "agent": "claude-code",
+      "success": true,
+      "quality": 0.95
+    },
+    "createdAt": 1778762702426
+  },
+  {
+    "id": "task-da64d709ceac1c5ac18aa5a9b4ccecc9",
+    "key": "da64d709ceac1c5ac18aa5a9b4ccecc9",
+    "content": "Task completed: da64d709ceac1c5ac18aa5a9b4ccecc9 (agent: claude-code)",
+    "namespace": "tasks",
+    "type": "task-outcome",
+    "metadata": {
+      "agent": "claude-code",
+      "success": true,
+      "quality": 0.95
+    },
+    "createdAt": 1778762703332
+  },
+  {
+    "id": "task-cfd671bb13b19f40d4a4622d957139e7",
+    "key": "cfd671bb13b19f40d4a4622d957139e7",
+    "content": "Task completed: cfd671bb13b19f40d4a4622d957139e7 (agent: claude-code)",
+    "namespace": "tasks",
+    "type": "task-outcome",
+    "metadata": {
+      "agent": "claude-code",
+      "success": true,
+      "quality": 0.95
+    },
+    "createdAt": 1778762704254
+  }
+]

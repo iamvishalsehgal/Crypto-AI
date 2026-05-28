@@ -283,7 +283,7 @@ class KellyStakingModel:
         if b <= 0:
             return 0.0
 
-        p = model_prob
+        p = np.clip(model_prob, 0.0, 1.0)
         q = 1.0 - p
 
         f_star = (b * p - q) / b

@@ -1,0 +1,13 @@
+{
+  "sessionId": "2a2130ae-1cc3-49fa-96c4-4db498aec330",
+  "enabled": true,
+  "startTime": 1779906112171,
+  "iterations": 0,
+  "maxIterations": 100,
+  "timeoutMinutes": 1440,
+  "taskSources": [
+    "swarm-tasks"
+  ],
+  "lastCheck": null,
+  "history": []
+}

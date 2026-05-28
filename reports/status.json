@@ -1,34 +1,34 @@
 {
-  "last_updated": "2026-05-15T22:06:17.107977+00:00",
+  "last_updated": "2026-05-22T10:37:06.055391+00:00",
   "mode": "paper",
   "portfolio": {
-    "balance_usd": 18102.12,
-    "equity": 18102.12,
-    "return_pct": 81.02,
-    "open_positions": 3,
+    "balance_usd": 15584.3,
+    "equity": 15584.3,
+    "return_pct": 55.84,
+    "open_positions": 6,
     "lanes": {
       "crypto": {
         "USDT": {
-          "free": 8999.0,
+          "free": 7289.183261465537,
           "used": 0.0,
-          "total": 8999.0
+          "total": 7289.183261465537
         },
         "ETH": {
-          "free": 0.4175946428720905,
+          "free": 1.1316649277903554,
           "used": 0.0,
-          "total": 0.4175946428720905
+          "total": 1.1316649277903554
         }
       },
       "stock": {
         "USD": {
-          "free": 8098.2001,
+          "free": 7287.570269989999,
           "used": 0.0,
-          "total": 8098.2001
+          "total": 7287.570269989999
         },
         "TSLA": {
-          "free": 4.5007461635602795,
+          "free": 6.419159923853899,
           "used": 0.0,
-          "total": 4.5007461635602795
+          "total": 6.419159923853899
         }
       },
       "bet": {
@@ -41,9 +41,9 @@
     }
   },
   "pnl": {
-    "total_trades": 3,
+    "total_trades": 6,
     "closed_trades": 0,
-    "open_trades": 3,
+    "open_trades": 6,
     "total_pnl": 0,
     "win_rate_pct": 0.0,
     "avg_win": 0,

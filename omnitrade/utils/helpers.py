@@ -55,8 +55,7 @@ def datetime_to_timestamp(dt: datetime) -> int:
 # ---------------------------------------------------------------------------
 
 def calculate_returns(prices: pd.Series) -> pd.Series:
-    """
-    Compute log returns from a price series.
+    """Compute log returns from a price series.
 
     Args:
         prices: A :class:`pandas.Series` of prices (must be > 0).
@@ -64,6 +63,8 @@ def calculate_returns(prices: pd.Series) -> pd.Series:
     Returns:
         A :class:`pandas.Series` of log returns with the first entry as NaN.
     """
+    if (prices <= 0).any():
+        prices = prices.clip(lower=1e-10)
     return np.log(prices / prices.shift(1))
 
 

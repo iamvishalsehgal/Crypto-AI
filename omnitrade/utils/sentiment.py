@@ -55,6 +55,8 @@ def sentiment_label_to_float(value: Union[str, int, float]) -> float:
     -1.0
     """
     if isinstance(value, float):
+        if np.isnan(value):
+            return 0.0
         return value
 
     if isinstance(value, (int, np.integer)):

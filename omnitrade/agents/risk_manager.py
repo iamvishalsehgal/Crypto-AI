@@ -12,6 +12,8 @@ import asyncio
 import time
 from typing import Dict, Optional, Tuple
 
+import numpy as np
+
 from omnitrade.agents.bus import ApprovedSignalEvent, EventBus, SignalEvent
 from omnitrade.config.asset_types import AssetType
 from omnitrade.config.settings import Settings, settings as _default_settings
@@ -104,43 +106,56 @@ class RiskManagerAgent:
             }
             if not self._ensemble.should_execute(vote_result, min_confidence=_MIN_CONFIDENCE, min_agree=1):
                 logger.info("%s rejected — ensemble gate", event.symbol)
-                self._breaker.record_failure()
+                # Low conviction during quiet regimes is normal, not a system fault.
+                # Do NOT call self._breaker.record_failure() here.
                 return None
 
         # Determine asset type for position sizing
         at = event.asset_type.lower()
         asset_type = AssetType(at) if at in ("crypto", "stock", "bet") else AssetType.CRYPTO
 
-        # Position sizing — use default balance if unavailable
-        balance = 10_000.0
-        if asset_type == AssetType.CRYPTO:
-            balance = 10_000.0  # crypto lane default
-        elif asset_type == AssetType.STOCK:
-            balance = 10_000.0  # stock lane default
-        elif asset_type == AssetType.BET:
+        # Position sizing — use actual tracked equity, not static config
+        if not np.isfinite(self._risk._daily_start_equity) or not np.isfinite(self._risk._daily_pnl):
+            current_equity = self._settings.trading.initial_paper_balance
+        else:
+            current_equity = self._risk._daily_start_equity + self._risk._daily_pnl
+            if not np.isfinite(current_equity) or current_equity <= 0:
+                current_equity = self._settings.trading.initial_paper_balance
+        balance = current_equity
+        if asset_type == AssetType.BET:
             balance = self._settings.betting.bankroll
 
         amount = self._risk.calculate_position_size(balance)
-
-        # Safety guard pre-trade check
-        if self._safety is not None:
-            portfolio = PortfolioState(
-                balance=balance,
-                equity=balance,
+        if not (amount > 0):
+            logger.warning(
+                "%s rejected — position size %.4f <= 0 (equity=%.2f)",
+                event.symbol, amount, current_equity,
             )
-            # Build signal dict for safety check
-            signal_dict = {
-                "symbol": event.symbol,
-                "side": signal,
-                "amount": amount,
-                "price": event.price,
-                "confidence": event.confidence,
-            }
-            # Check halted state
-            if self._safety.is_halted:
-                logger.warning("%s rejected — safety halted: %s", event.symbol, self._safety._halt_reason)
+            return None
+
+        # Safety guard pre-trade check — 12-point safety screening
+        if self._safety is not None:
+            # Collect actual open positions for concentration/correlation checks
+            open_positions = []
+            if hasattr(self._risk, '_open_positions'):
+                open_positions = list(self._risk._open_positions)
+            verdict = self._safety.pre_trade_check(
+                symbol=event.symbol,
+                side=signal,
+                trade_size_usd=amount,
+                current_balance=balance,
+                current_equity=current_equity,
+                current_price=event.price,
+                open_positions=open_positions,
+            )
+            if not verdict.safe:
+                logger.warning("%s rejected — safety: %s", event.symbol, verdict.reason)
                 self._breaker.record_failure()
                 return None
+            if verdict.adjusted_size is not None:
+                amount = verdict.adjusted_size
+            for warning in verdict.warnings:
+                logger.warning("%s safety warning: %s", event.symbol, warning)
 
         # Signal cooldown — prevent pyramiding from rapid repeated signals
         key = (event.symbol, signal)
@@ -162,5 +177,8 @@ class RiskManagerAgent:
             confidence=event.confidence,
             price=event.price,
             amount=amount,
-            metadata={"individual_predictions": event.individual_predictions},
+            metadata={
+                "individual_predictions": event.individual_predictions,
+                "weighted_scores": event.weighted_scores,
+            },
         )

@@ -19,6 +19,10 @@ import pandas as pd
 # ── Message types ──────────────────────────────────────────────────────────
 
 
+class BusFullError(RuntimeError):
+    """Raised when an event cannot be published because the queue is full."""
+
+
 @dataclass
 class MarketDataEvent:
     """Raw or lightly-buffered market data for one symbol."""
@@ -106,6 +110,8 @@ class EventBus:
     unbounded growth if a consumer is slow.
     """
 
+    _PUT_TIMEOUT = 5.0  # seconds — stall detection, not data loss
+
     def __init__(self, maxsize: int = 256) -> None:
         self._maxsize = maxsize
         self._queues: Dict[str, asyncio.Queue] = {
@@ -118,25 +124,35 @@ class EventBus:
         }
         self._subscribers: Dict[str, List[asyncio.Queue]] = {}
 
+    async def _put(self, name: str, event: object) -> None:
+        """Put event on queue with timeout — raises BusFullError if stalled."""
+        try:
+            await asyncio.wait_for(self._queues[name].put(event), timeout=self._PUT_TIMEOUT)
+        except asyncio.TimeoutError:
+            raise BusFullError(
+                f"EventBus {name} queue full ({self._queues[name].qsize()}/{self._maxsize}) "
+                f"for {self._PUT_TIMEOUT:.1f}s — consumer may be stalled"
+            )
+
     # -- publish ----------------------------------------------------------
 
     async def publish_market_data(self, event: MarketDataEvent) -> None:
-        await self._queues["market_data"].put(event)
+        await self._put("market_data", event)
 
     async def publish_feature(self, event: FeatureEvent) -> None:
-        await self._queues["feature"].put(event)
+        await self._put("feature", event)
 
     async def publish_signal(self, event: SignalEvent) -> None:
-        await self._queues["signal"].put(event)
+        await self._put("signal", event)
 
     async def publish_approved_signal(self, event: ApprovedSignalEvent) -> None:
-        await self._queues["approved_signal"].put(event)
+        await self._put("approved_signal", event)
 
     async def publish_exit_signal(self, event: ExitSignalEvent) -> None:
-        await self._queues["exit_signal"].put(event)
+        await self._put("exit_signal", event)
 
     async def publish_portfolio(self, event: PortfolioEvent) -> None:
-        await self._queues["portfolio"].put(event)
+        await self._put("portfolio", event)
 
     # -- consume ----------------------------------------------------------
 

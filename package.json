@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "@ruvector/attention": "^2.2.2",
+    "neural-trader": "^2.8.11"
+  }
+}

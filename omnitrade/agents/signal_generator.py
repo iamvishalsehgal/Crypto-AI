@@ -79,7 +79,7 @@ class SignalGeneratorAgent:
                 result = self._stock_models.predict(features)
             except Exception:
                 logger.exception("Stock model predict failed for %s", event.symbol)
-                result = self._fallback(event.symbol, event.asset_type, features, price)
+                return self._fallback(event.symbol, event.asset_type, features, price)
         else:
             # Crypto / other — use ensemble
             numeric = self._numeric_features(features)
@@ -129,6 +129,9 @@ class SignalGeneratorAgent:
                 janus_has_data = bool(self._janus._outcomes or janus_weights)
                 janus_conf = janus_blend.get("confidence", result.get("confidence"))
                 janus_signal = janus_blend.get("signal", result.get("signal"))
+                # dict.get returns default only if key absent, not if value is None
+                if janus_conf is None:
+                    janus_conf = result.get("confidence", 0.0)
                 ensemble_conf = result.get("confidence", 0.0)
 
                 if not janus_has_data:

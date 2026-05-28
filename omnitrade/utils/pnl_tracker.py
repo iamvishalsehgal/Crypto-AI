@@ -45,21 +45,44 @@ class PnLTracker:
     def record_exit(
         self, symbol: str, exit_price: float, entry_price: Optional[float] = None
     ) -> Optional[Trade]:
-        for t in self.trades:
-            if t.symbol == symbol and t.status == "open":
-                if entry_price is not None and abs(t.entry_price - entry_price) > 1e-8:
-                    continue  # not this lot — keep scanning for the correct one
-                t.exit_price = exit_price
-                t.exit_timestamp = datetime.now(timezone.utc).isoformat()
-                if t.side.lower() in ("buy", "long"):
-                    t.pnl = (exit_price - t.entry_price) * t.amount
-                else:
-                    t.pnl = (t.entry_price - exit_price) * t.amount
-                t.pnl_pct = t.pnl / (t.entry_price * t.amount) * 100 if (t.entry_price and t.amount) else 0.0
-                t.status = "closed"
-                self.closed_trades.append(t)
-                return t
-        return None
+        # When entry_price given, match specific lot (FIFO among matching).
+        # When None, match most recent open position for this symbol (LIFO)
+        # which is correct for typical position closing.
+        candidates = [
+            t for t in self.trades
+            if t.symbol == symbol and t.status == "open"
+        ]
+        if not candidates:
+            return None
+
+        if entry_price is not None:
+            # FIFO among matching entry_price
+            for t in candidates:
+                if abs(t.entry_price - entry_price) <= 1e-8:
+                    t.exit_price = exit_price
+                    t.exit_timestamp = datetime.now(timezone.utc).isoformat()
+                    if t.side.lower() in ("buy", "long"):
+                        t.pnl = (exit_price - t.entry_price) * t.amount
+                    else:
+                        t.pnl = (t.entry_price - exit_price) * t.amount
+                    t.pnl_pct = t.pnl / (t.entry_price * t.amount) * 100 if (t.entry_price and t.amount) else 0.0
+                    t.status = "closed"
+                    self.closed_trades.append(t)
+                    return t
+            return None
+
+        # No entry_price — LIFO (most recent open position for this symbol)
+        t = candidates[-1]
+        t.exit_price = exit_price
+        t.exit_timestamp = datetime.now(timezone.utc).isoformat()
+        if t.side.lower() in ("buy", "long"):
+            t.pnl = (exit_price - t.entry_price) * t.amount
+        else:
+            t.pnl = (t.entry_price - exit_price) * t.amount
+        t.pnl_pct = t.pnl / (t.entry_price * t.amount) * 100 if (t.entry_price and t.amount) else 0.0
+        t.status = "closed"
+        self.closed_trades.append(t)
+        return t
 
     @property
     def total_pnl(self) -> float:

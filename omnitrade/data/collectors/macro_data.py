@@ -144,6 +144,7 @@ class MacroDataCollector:
 
         except Exception:
             logger.exception("Failed to fetch FRED series %s (%s)", series_id, label)
+            return {"series_id": series_id, "label": label, "current": None, "date": None, "history": []}
 
         self._cache.set(cache_key, result)
         return result

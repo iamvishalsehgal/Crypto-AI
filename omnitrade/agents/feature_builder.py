@@ -70,8 +70,17 @@ class FeatureBuilderAgent:
             features = ohlcv.copy()
 
         # Drop rows where close is NaN, then forward-fill indicator NaNs
-        features = features.dropna(subset=["close"])
+        if "close" in features.columns:
+            features = features.dropna(subset=["close"])
+        elif features.empty:
+            return None
+        nan_pct_before = features.isna().mean().mean()
         features = features.ffill().fillna(0)
+        if nan_pct_before > 0.1:
+            logger.warning(
+                "%s: %.0f%% feature values were NaN — possible data feed gap",
+                event.symbol, nan_pct_before * 100,
+            )
         if features.empty or len(features) < 20:
             logger.info("%s: after clean: empty=%s rows=%d", event.symbol, features.empty, len(features))
             return None

@@ -22,6 +22,7 @@ logger = get_logger(__name__)
 
 # Telegram enforces ~30 messages per second per bot.
 _MAX_MESSAGES_PER_SECOND = 30
+_SENTINEL = object()  # Unique sentinel — avoids collision with empty-string messages
 
 
 class TelegramNotifier:
@@ -46,6 +47,7 @@ class TelegramNotifier:
         self._queue: asyncio.Queue[str] = asyncio.Queue()
         self._worker_task: Optional[asyncio.Task[None]] = None
         self._running: bool = False
+        self._session: Optional[aiohttp.ClientSession] = None
 
     # ------------------------------------------------------------------
     # Public API
@@ -56,6 +58,7 @@ class TelegramNotifier:
         if self._running:
             return
         self._running = True
+        self._session = aiohttp.ClientSession()
         self._worker_task = asyncio.create_task(self._queue_worker())
         logger.info("Telegram notifier queue worker started.")
 
@@ -64,9 +67,12 @@ class TelegramNotifier:
         self._running = False
         if self._worker_task is not None:
             # Send a sentinel so the worker wakes up and exits.
-            await self._queue.put("")
+            await self._queue.put(_SENTINEL)
             await self._worker_task
             self._worker_task = None
+        if self._session is not None:
+            await self._session.close()
+            self._session = None
         logger.info("Telegram notifier queue worker stopped.")
 
     async def send_message(self, text: str) -> bool:
@@ -256,10 +262,11 @@ class TelegramNotifier:
         }
 
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.post(
-                    self._base_url, json=payload, timeout=aiohttp.ClientTimeout(total=10)
-                ) as resp:
+            if self._session is None:
+                self._session = aiohttp.ClientSession()
+            async with self._session.post(
+                self._base_url, json=payload, timeout=aiohttp.ClientTimeout(total=10)
+            ) as resp:
                     data = await resp.json()
                     if data.get("ok"):
                         self._send_times.append(time.monotonic())
@@ -293,8 +300,7 @@ class TelegramNotifier:
             except asyncio.TimeoutError:
                 continue
 
-            if not text:
-                # Empty string is our shutdown sentinel.
+            if text is _SENTINEL:
                 break
 
             success = await self._send_now(text)
@@ -304,7 +310,7 @@ class TelegramNotifier:
         # Drain any remaining messages before exiting.
         while not self._queue.empty():
             text = self._queue.get_nowait()
-            if text:
+            if text is not _SENTINEL:
                 await self._send_now(text)
 
         logger.debug("Queue worker exited.")

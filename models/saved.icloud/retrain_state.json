@@ -1,0 +1,11 @@
+{
+  "last_retrain": 0.0,
+  "retrain_count": 0,
+  "model_pnl": {
+    "xgboost": 350.0,
+    "lightgbm": -50.0
+  },
+  "last_result": {
+    "test": "ok"
+  }
+}

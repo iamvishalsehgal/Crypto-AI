@@ -140,9 +140,11 @@ class CryptoTradingEnv(gym.Env):
         self.df = df.reset_index(drop=True)
         self.close_prices: np.ndarray = self.df[close_col].values.astype(np.float64)
 
-        # Drop target / signal columns from feature matrix (if present).
+        # Drop target / signal columns and non-numeric columns from feature matrix.
         feature_cols = [
-            c for c in self.df.columns if c.lower() not in ("signal", "target", "label")
+            c for c in self.df.columns
+            if c.lower() not in ("signal", "target", "label")
+            and pd.api.types.is_numeric_dtype(self.df[c])
         ]
         self.features: np.ndarray = self.df[feature_cols].values.astype(np.float64)
 
@@ -491,7 +493,7 @@ class CryptoTradingEnv(gym.Env):
         vol_col = self._find_column_lower(self.df, "volume")
         volume = self.df[vol_col].values.astype(np.float64) if vol_col else np.ones(n)
         vol_ma20 = pd.Series(volume).rolling(20).mean().fillna(volume).values
-        volume_ratio = np.divide(volume, vol_ma20, where=vol_ma20 > 0)
+        volume_ratio = np.where(vol_ma20 > 0, volume / vol_ma20, 1.0)
 
         # Log return over 5 periods.
         log_return_5 = np.zeros(n)
@@ -501,7 +503,7 @@ class CryptoTradingEnv(gym.Env):
         direction = np.sign(np.diff(close, prepend=close[0]))
         obv = np.cumsum(direction * volume)
         obv_ma20 = pd.Series(obv).rolling(20).mean().fillna(obv).values
-        obv_ratio = np.divide(obv, obv_ma20, where=obv_ma20 > 0)
+        obv_ratio = np.where(obv_ma20 > 0, obv / obv_ma20, 1.0)
 
         # ADX: fetch from features if present, else compute.
         adx_col = self._find_column_lower(self.df, "adx")

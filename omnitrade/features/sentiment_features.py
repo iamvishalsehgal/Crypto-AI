@@ -40,7 +40,8 @@ class SentimentFeatures(FeaturePipelineBase):
             If *records* is empty or *time_col* is absent.
         """
         if not records:
-            raise ValueError("records list is empty")
+            logger.warning("records list is empty — returning single-row placeholder DataFrame")
+            return pd.DataFrame({"timestamp": [pd.Timestamp.now(tz="UTC")]}).set_index("timestamp")
         df = pd.DataFrame(records)
         if time_col not in df.columns:
             raise ValueError(f"Expected column '{time_col}' not found in records")
@@ -252,6 +253,8 @@ class SentimentFeatures(FeaturePipelineBase):
             raise ValueError("Fear & Greed data missing required column: value")
 
         df["value"] = pd.to_numeric(df["value"], errors="coerce").ffill()
+        if df["value"].isna().all():
+            logger.warning("All Fear & Greed values are NaN after coercion — features will be all-NaN")
 
         fear_greed_value = df["value"]
         fear_greed_change = df["value"].diff().fillna(0)

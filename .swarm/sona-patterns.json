@@ -1,0 +1,55 @@
+{
+  "version": "1.0.0",
+  "patterns": {
+    "general-purpose:bug+class+conviction+crash+dict+error+fix+janus+multi+session": {
+      "keywords": [
+        "class",
+        "fix",
+        "bug",
+        "error",
+        "crash",
+        "multi",
+        "session",
+        "janus",
+        "conviction",
+        "dict"
+      ],
+      "agent": "general-purpose",
+      "confidence": 0.55,
+      "successCount": 1,
+      "failureCount": 0,
+      "lastUsed": 1778867586702,
+      "createdAt": 1778867586702
+    },
+    "model-router:complexity+conf+model+opus+position+routing+sizing+task+tiny+validation": {
+      "keywords": [
+        "model",
+        "routing",
+        "position",
+        "sizing",
+        "validation",
+        "task",
+        "opus",
+        "conf",
+        "complexity",
+        "tiny"
+      ],
+      "agent": "model-router",
+      "confidence": 0.55,
+      "successCount": 1,
+      "failureCount": 0,
+      "lastUsed": 1778883578942,
+      "createdAt": 1778883578942
+    }
+  },
+  "stats": {
+    "trajectoriesProcessed": 2,
+    "successfulRoutings": 2,
+    "failedRoutings": 0,
+    "lastUpdate": 1778883578942
+  },
+  "metadata": {
+    "createdAt": "2026-05-15T22:19:38.943Z",
+    "savedAt": "2026-05-15T22:19:38.943Z"
+  }
+}

@@ -52,6 +52,7 @@ class ExecutionAgent:
         pnl_tracker: Optional[PnLTracker] = None,
         risk_manager: Optional[RiskManager] = None,
         janus: Optional[object] = None,
+        post_trade_auditor: Optional[object] = None,
     ) -> None:
         self._bus = bus
         self._router = router
@@ -61,6 +62,7 @@ class ExecutionAgent:
         self._pnl = pnl_tracker or PnLTracker()
         self._risk = risk_manager
         self._janus = janus
+        self._auditor = post_trade_auditor
 
     async def run(self) -> None:
         """Consume approved signals and exit signals, execute trades."""
@@ -87,7 +89,7 @@ class ExecutionAgent:
                 try:
                     unified = self._router.get_unified_balance()
                     pnl_summary = self._pnl.summary()
-                    total_equity = unified.get("total_usd_equivalent", 0) + pnl_summary.get("total_pnl", 0)
+                    total_equity = unified.get("total_usd_equivalent", 0)
                     return_pct = (total_equity - self._pnl.initial_balance) / self._pnl.initial_balance * 100 if self._pnl.initial_balance > 0 else 0.0
                     await self._bus.publish_portfolio(
                         PortfolioEvent(
@@ -155,10 +157,37 @@ class ExecutionAgent:
 
             if self._retrainer and hasattr(self._retrainer, "record_trade"):
                 self._retrainer.record_trade(result)
+
+            # Post-trade audit logging — explainable, monitoring only, zero PnL impact
+            if self._auditor:
+                try:
+                    meta = event.metadata or {}
+                    signal_ctx = {
+                        "individual_predictions": meta.get("individual_predictions", {}),
+                        "weighted_scores": meta.get("weighted_scores", {}),
+                        "confidence": event.confidence,
+                        "signal": event.signal,
+                        "conviction_signal": meta.get("conviction_signal"),
+                    }
+                    risk_ctx = {
+                        "position_size": event.amount,
+                        "drawdown_ok": result.get("drawdown_ok"),
+                        "circuit_breaker_ok": result.get("circuit_breaker_ok"),
+                        "safety_ok": result.get("safety_ok"),
+                    }
+                    self._auditor.generate(result, signal_ctx, risk_ctx)
+                except Exception:
+                    logger.exception("Post-trade audit failed")
         else:
             logger.info("Trade NOT filled: %s — %s", event.symbol, result.get("reason", "unknown"))
 
     async def _close_position(self, event: ExitSignalEvent) -> None:
+        import numpy as np
+        if not np.isfinite(event.price) or event.price <= 0:
+            logger.warning(
+                "Invalid exit price %.4f for %s — skipping close", event.price, event.symbol
+            )
+            return
         logger.info(
             "Closing %s: %s @ %.2f (%.4f units)",
             event.symbol,
@@ -171,9 +200,11 @@ class ExecutionAgent:
 
         result = None
         if asset_type == AssetType.CRYPTO and self._router.crypto_executor:
-            result = self._router.crypto_executor.close_position(event.symbol, event.price)
+            result = self._router.crypto_executor.close_position(event.symbol)
         elif asset_type == AssetType.STOCK and self._router.stock_executor:
-            result = self._router.stock_executor.close_position(event.symbol, event.price)
+            result = self._router.stock_executor.close_position(event.symbol)
+        elif asset_type == AssetType.BET and self._router.bet_executor:
+            result = self._router.bet_executor.close_position(event.symbol)
 
         if result:
             closed = self._pnl.record_exit(event.symbol, event.price)
