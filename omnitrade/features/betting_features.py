@@ -313,44 +313,26 @@ class BettingFeatures:
 
         if not historical_df.empty and "home_score" in historical_df.columns:
             historical_df = historical_df.sort_values("commence_time")
-            for _, row in historical_df.iterrows():
-                home = row.get("home_team", "")
-                away = row.get("away_team", "")
-                hs = row.get("home_score")
-                aes = row.get("away_score")
-
-                if hs is None or aes is None:
+            teams = set(historical_df["home_team"].dropna().unique()) | set(
+                historical_df["away_team"].dropna().unique()
+            )
+            for team in teams:
+                if not team:
                     continue
-
-                if home and home not in home_forms:
-                    current_time = row.get("commence_time")
-                    mask = historical_df["commence_time"] <= current_time
-                    home_results = historical_df[
-                        mask & ((historical_df["home_team"] == home) | (historical_df["away_team"] == home))
-                    ].tail(last_n)
-                    if len(home_results) > 0:
-                        pts = 0
-                        for _, r in home_results.iterrows():
-                            if r["home_team"] == home and r["home_score"] > r["away_score"]:
-                                pts += 1
-                            elif r["away_team"] == home and r["away_score"] > r["home_score"]:
-                                pts += 1
-                        home_forms[home] = pts / len(home_results)
-
-                if away and away not in away_forms:
-                    current_time = row.get("commence_time")
-                    mask = historical_df["commence_time"] <= current_time
-                    away_results = historical_df[
-                        mask & ((historical_df["home_team"] == away) | (historical_df["away_team"] == away))
-                    ].tail(last_n)
-                    if len(away_results) > 0:
-                        pts = 0
-                        for _, r in away_results.iterrows():
-                            if r["home_team"] == away and r["home_score"] > r["away_score"]:
-                                pts += 1
-                            elif r["away_team"] == away and r["away_score"] > r["home_score"]:
-                                pts += 1
-                        away_forms[away] = pts / len(away_results)
+                team_games = historical_df[
+                    (historical_df["home_team"] == team) | (historical_df["away_team"] == team)
+                ]
+                recent = team_games.tail(last_n)
+                if len(recent) == 0:
+                    continue
+                pts = 0
+                for _, r in recent.iterrows():
+                    if r["home_team"] == team and r.get("home_score", 0) > r.get("away_score", 0):
+                        pts += 1
+                    elif r["away_team"] == team and r.get("away_score", 0) > r.get("home_score", 0):
+                        pts += 1
+                home_forms[team] = pts / len(recent)
+            away_forms = home_forms  # same formula — win rate across all games
 
         df["home_form_pct"] = df["home_team"].map(home_forms).fillna(0.5)
         df["away_form_pct"] = df["away_team"].map(away_forms).fillna(0.5)

@@ -153,9 +153,11 @@ class StockFeaturePipeline:
                     clean = val if not pd.isna(val) else np.nan
                     tech_features.loc[last_idx, col] = clean
 
-        # Forward-fill warm-up NaNs only — no bfill (future data leak).
-        # Drop rows where indicators haven't warmed up yet.
-        tech_features = tech_features.ffill(limit=5).fillna(0)
+        # Forward-fill warm-up NaNs only on non-OHLCV columns — no bfill (future data leak).
+        # OHLCV columns should never be zeroed; only indicator/fundamental columns get fill.
+        ohlcv_cols = [c for c in tech_features.columns if c in ("open", "high", "low", "close", "volume")]
+        non_ohlcv = [c for c in tech_features.columns if c not in ohlcv_cols]
+        tech_features[non_ohlcv] = tech_features[non_ohlcv].ffill(limit=5).fillna(0)
 
         logger.info(
             "Stock feature pipeline: %d rows x %d columns",
