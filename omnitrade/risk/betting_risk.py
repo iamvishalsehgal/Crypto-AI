@@ -111,6 +111,9 @@ class BettingRiskManager:
         Returns:
             Full Kelly stake in USD.
         """
+        if not np.isfinite(model_prob):
+            return 0.0
+
         b = odds_decimal - 1.0
         if b <= 0:
             return 0.0
@@ -118,6 +121,9 @@ class BettingRiskManager:
         p = model_prob
         q = 1.0 - p
         f_star = (b * p - q) / b
+
+        if not np.isfinite(f_star):
+            return 0.0
 
         return max(0.0, bankroll * f_star)
 
