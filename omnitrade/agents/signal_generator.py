@@ -8,7 +8,7 @@ Pulls FeatureEvent from the bus, runs ensemble voting (XGBoost + LightGBM
 from __future__ import annotations
 
 import asyncio
-from typing import Optional
+from typing import Dict, Optional
 
 import pandas as pd
 
