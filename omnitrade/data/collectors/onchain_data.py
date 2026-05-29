@@ -466,7 +466,10 @@ class OnChainCollector:
                     pass  # keep all ERC20 transfers (caller should filter by token)
                 else:
                     eth_price = self._settings.onchain.eth_price_estimate
-                    if value < min_value_usd / max(eth_price, 1.0):
+                    # Alchemy returns value in Wei for external transfers.
+                    # Convert to ETH-equivalent USD before filtering.
+                    value_eth = float(value) / 1e18
+                    if value_eth * max(eth_price, 1.0) < min_value_usd:
                         continue
                 transfers.append(
                         {
@@ -502,31 +505,12 @@ class OnChainCollector:
             "apikey": self._etherscan_key,
         }
 
-        logger.warning("Whale Etherscan using burn address — returning empty (no whale address list configured)")
-        return []  # dead path until proper whale address list is configured
-
-        transfers: List[Dict[str, Any]] = []
-        try:
-            data = await self._request(_ETHERSCAN_BASE, params=params)
-            for tx in data.get("result", []):
-                eth_price = self._settings.onchain.eth_price_estimate
-                value_eth = int(tx.get("value", "0")) / 1e18
-                if value_eth >= min_value_usd / max(eth_price, 1.0):
-                    transfers.append(
-                        {
-                            "hash": tx.get("hash"),
-                            "from": tx.get("from"),
-                            "to": tx.get("to"),
-                            "value": value_eth,
-                            "asset": "ETH",
-                            "block_num": tx.get("blockNumber"),
-                            "timestamp": tx.get("timeStamp"),
-                        }
-                    )
-        except Exception:
-            logger.exception("Etherscan whale transfer fetch failed")
-
-        return transfers
+        logger.warning(
+            "Whale Etherscan using burn address — returning empty "
+            "(no whale address list configured). "
+            "TODO: implement wallet-of-interest tracking."
+        )
+        return []
 
     @staticmethod
     def _compute_trend(values: List[float]) -> str:
