@@ -16,9 +16,9 @@ def test_standalone_risk_manager_halt():
     settings = Settings()
     rm = RiskManager(settings)
     assert not rm._trading_halted
-    # Trigger daily drawdown halt
-    portfolio = PortfolioState(balance=1000, equity=1000, daily_pnl=-200)
-    halted = rm.check_daily_drawdown(-200, 1000)
+    # Seed peak at 1250 so 1000 represents 20% peak-to-trough drawdown
+    rm._intraday_peak_equity = 1250.0
+    halted = rm.check_daily_drawdown(-250, 1000)
     assert halted
     assert rm._trading_halted
     assert "20.00%" in rm._halt_reason or "drawdown" in rm._halt_reason.lower()
@@ -53,7 +53,8 @@ def test_unified_daily_drawdown_halt():
     sg = SafetyGuard(settings)
     rm = RiskManager(settings, safety=sg)
     assert not sg.is_halted
-    portfolio = PortfolioState(balance=1000, equity=1000, daily_pnl=-250)
+    # Seed peak at 1250 so 1000 represents 20% peak-to-trough drawdown
+    rm._intraday_peak_equity = 1250.0
     halted = rm.check_daily_drawdown(-250, 1000)
     assert halted
     assert sg.is_halted  # SafetyGuard was halted

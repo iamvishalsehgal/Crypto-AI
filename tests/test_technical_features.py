@@ -88,7 +88,8 @@ def test_rsi_nan_on_zero_volatility():
         "volume": np.random.uniform(100, 10_000, n),
     })
     rsi = tech.compute_rsi(df).dropna()
-    assert rsi.isna().all(), "RSI should be all NaN on zero-volatility flat data"
+    # Flat market: avg_gain=avg_loss=0 → code defaults to 50 (neutral)
+    assert (rsi == 50.0).all(), f"RSI should be 50 on zero-volatility flat data, got {rsi.iloc[:5].tolist()}"
 
 
 # ---------------------------------------------------------------------------

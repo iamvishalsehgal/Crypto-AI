@@ -57,7 +57,7 @@ def test_add_balance():
     w = PaperWallet(initial_balance=5000.0, base_currency="USD")
     w.add_balance("AAPL", 10.0)
     assert w.get_balance()["AAPL"]["free"] == 10.0
-    assert w.total_equity == 5000.0
+    assert w.total_equity() == 5000.0
 
 
 def test_multiple_orders_same_symbol():

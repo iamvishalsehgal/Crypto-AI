@@ -237,21 +237,22 @@ def test_validate_bet_sport_concentration_limit() -> None:
 
 
 def test_validate_bet_kelly_zero_edge() -> None:
-    """Stake <= 0 after Kelly => rejected."""
+    """Stake <= 0 after Kelly => rejected.
+
+    With de-vigged fair odds (1/implied_prob = 2.0), model_prob=0.50,
+    implied_prob=0.50 yields f* = (1*0.50 - 0.50)/1 = 0 → stake=0.
+    """
     rm = make_manager(bankroll=1000.0)
-    # model_prob=0.50, implied_prob=0.50 => edge=0 < min_edge, but force past
-    # the edge guard by setting min_edge_pct=0 and using a negative-edge bet
-    # that still results in zero kelly
     rm._betting.min_edge_pct = 0.0  # type: ignore[attr-defined]
     result = rm.validate_bet(
         symbol="TEST",
-        model_prob=0.51,
+        model_prob=0.50,
         implied_prob=0.50,
         odds_american=-110,
         bankroll=1000.0,
     )
-    # model_prob=0.51, implied_prob=0.50 => edge=0.01 passes min_edge_pct=0,
-    # but decimal 1.909 => b=0.909 => kelly negative => stake=0
+    # edge=0 passes min_edge_pct=0, but fair_odds=1/0.50=2.0 → b=1.0
+    # → f* = (1*0.50 - 0.50)/1 = 0 → full_kelly=0 → stake=0 → rejected
     assert not result.approved
     assert "Kelly fraction" in result.reason
     assert result.risk_score == 0.3

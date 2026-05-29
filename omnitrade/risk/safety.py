@@ -241,9 +241,11 @@ class SafetyGuard:
             self._peak_equity = equity
 
     def reset_daily(self) -> None:
-        """Call at start of each trading day. Does NOT clear kill-switch halt."""
+        """Call at start of each trading day. Clears daily halt state."""
         self._daily_fees = 0.0
         self._daily_trade_count = 0
+        self._halted = False
+        self._halt_reason = ""
         logger.info("Safety daily counters reset")
 
     def clear_halt(self) -> None:
