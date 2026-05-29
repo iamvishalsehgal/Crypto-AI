@@ -199,6 +199,11 @@ class SentimentSignalModel:
             return np.full(len(features), _HOLD, dtype=int)
 
         X = features[available_cols].copy()
+        # Pad missing columns with zeros to match training feature count
+        missing = set(self._feature_cols) - set(available_cols)
+        for col in missing:
+            X[col] = 0.0
+        X = X[self._feature_cols]
         X = X.ffill().fillna(0)
 
         if self._scaler is not None:

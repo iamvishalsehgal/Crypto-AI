@@ -283,12 +283,15 @@ class KellyStakingModel:
         if b <= 0:
             return 0.0
 
+        if not np.isfinite(model_prob):
+            return 0.0
+
         p = np.clip(model_prob, 0.0, 1.0)
         q = 1.0 - p
 
         f_star = (b * p - q) / b
 
-        if f_star <= 0:
+        if not np.isfinite(f_star) or f_star <= 0:
             return 0.0
 
         frac = kelly_fraction if kelly_fraction is not None else self._betting.kelly_fraction

@@ -310,6 +310,13 @@ class XGBoostTrader:
 
         self._model.load_model(str(path))
         self._is_fitted = True
+        # Restore feature names from booster (saved by XGBoost when fit on DataFrame)
+        try:
+            booster_names = self._model.get_booster().feature_names
+            if booster_names:
+                self._feature_names = booster_names
+        except Exception:
+            pass
         logger.info("Model loaded from %s", path)
 
     # ------------------------------------------------------------------

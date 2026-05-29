@@ -255,6 +255,9 @@ class LightGBMTrader:
         try:
             self._model = joblib.load(str(path))
             self._is_fitted = True
+            # Restore feature names from sklearn wrapper (set when fit on DataFrame)
+            if hasattr(self._model, "feature_name_"):
+                self._feature_names = list(self._model.feature_name_)
             logger.info("LightGBM model loaded from %s (joblib)", path)
             return
         except (ValueError, EOFError, OSError, ModuleNotFoundError):

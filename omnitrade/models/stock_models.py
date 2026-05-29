@@ -120,7 +120,9 @@ class StockModelFactory:
             try:
                 trainer = self._models["lstm"]
                 combined = features.copy()
-                combined["signal"] = (1 - labels.values).astype(np.int64)
+                # LSTM prepare_sequences expects {0: SELL, 1: HOLD, 2: BUY}.
+                # labels are {-1, 0, 1} → +1 gives {0, 1, 2} (SELL/HOLD/BUY).
+                combined["signal"] = (labels.values + 1).astype(np.int64)
                 seq_len = min(60, max(10, len(combined) // 4))
                 X_train_t, y_train_t, X_val_t, y_val_t = trainer.prepare_sequences(
                     combined, sequence_length=seq_len, target_col="signal",
