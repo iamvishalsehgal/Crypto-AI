@@ -209,7 +209,7 @@ class SentimentSignalModel:
         if self._scaler is not None:
             X = pd.DataFrame(
                 self._scaler.transform(X),
-                columns=available_cols,
+                columns=self._feature_cols,
                 index=X.index,
             )
 
