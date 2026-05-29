@@ -276,7 +276,7 @@ class AutoRetrainer:
                 if "xgboost" in stock_models._models:
                     try:
                         stock_models._models["xgboost"].save_model(
-                            str(self._models_dir / "stock_xgboost_model")
+                            str(self._models_dir / f"stock_xgboost_{ticker}")
                         )
                     except Exception as exc:
                         logger.error("Failed to save stock XGBoost model: %s", exc)
@@ -284,7 +284,7 @@ class AutoRetrainer:
                 if "lstm" in stock_models._models:
                     try:
                         stock_models._models["lstm"].save_model(
-                            str(self._models_dir / "stock_lstm_model")
+                            str(self._models_dir / f"stock_lstm_{ticker}")
                         )
                     except Exception as exc:
                         logger.error("Failed to save stock LSTM model: %s", exc)
@@ -579,7 +579,7 @@ class AutoRetrainer:
                 labels.append(-1)
             else:
                 labels.append(0)
-        return pd.Series(labels)
+        return pd.Series(labels, index=history.index)
 
     # ------------------------------------------------------------------
     # Persistence
