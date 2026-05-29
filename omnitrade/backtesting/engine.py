@@ -107,7 +107,7 @@ class BacktestEngine:
         strategy_func:
             ``strategy_func(data, current_index)`` must return a signal dict
             with at least ``{"side": "buy"|"sell"|"close", "amount": float}``
-            or ``None`` when no action should be taken.
+            (amount in base currency) or ``None`` for no action.
         data:
             DataFrame with at minimum ``close`` and a datetime index or a
             ``timestamp`` column.
@@ -420,7 +420,7 @@ class BacktestEngine:
         ----------
         signal:
             Must contain ``side`` (``"buy"``, ``"sell"``, or ``"close"``)
-            and ``amount`` (float, in quote currency for buys, base for sells).
+            and ``amount`` (float, in base currency for both buys and sells).
         price:
             Current market price.
         timestamp:
