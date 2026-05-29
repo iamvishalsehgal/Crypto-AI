@@ -54,7 +54,7 @@ class StockExecutor:
             slippage=0.0,     # stocks don't have meaningful slippage in paper
         )
         self._order_history: List[Dict] = []  # live-mode only
-        self._day_trades: Dict[str, List[float]] = {}  # symbol -> [timestamps] for PDT round-trip tracking
+        self._day_trades: Dict[str, List[tuple]] = {}  # symbol -> [(timestamp, side)] for PDT tracking
         self._alpaca = None
         self._price_cache: Dict[str, tuple] = {}  # instance-level cache: symbol -> (timestamp, price)
 
@@ -180,7 +180,7 @@ class StockExecutor:
             }
 
         result = self._wallet.simulate_order(symbol, side, amount_usd, price, order_type="market")
-        self._record_day_trade(symbol)
+        self._record_day_trade(symbol, side)
         logger.info("Paper stock trade: %s %s %.6f shares @ $%.2f", side, symbol, result["filled_amount"], price)
         return result
 
@@ -214,7 +214,7 @@ class StockExecutor:
                 "status": order.status,
                 "paper": self.paper_mode,
             }
-            self._record_day_trade(symbol)
+            self._record_day_trade(symbol, side)
             return result
         except Exception as exc:
             logger.error("Alpaca order failed: %s", exc)
@@ -307,18 +307,18 @@ class StockExecutor:
     # PDT check
     # ------------------------------------------------------------------
 
-    def _record_day_trade(self, symbol: str) -> None:
-        """Record a day-trade timestamp for PDT round-trip tracking.
+    def _record_day_trade(self, symbol: str, side: str = "buy") -> None:
+        """Record a trade for PDT round-trip tracking.
 
         A day trade = opening AND closing the same symbol on the same day.
-        We track per-symbol timestamps; a round-trip is detected when the
-        same symbol has >=2 trades on the same calendar day.
+        Stores (timestamp, side) tuples; a round-trip requires both a buy
+        and a sell for the same symbol within the same calendar day.
         """
         now = time.time()
-        self._day_trades.setdefault(symbol, []).append(now)
+        self._day_trades.setdefault(symbol, []).append((now, side))
         # Prune entries older than 5 days
         cutoff = now - 5 * 24 * 3600
-        self._day_trades[symbol] = [t for t in self._day_trades[symbol] if t > cutoff]
+        self._day_trades[symbol] = [(t, s) for t, s in self._day_trades[symbol] if t > cutoff]
         if not self._day_trades[symbol]:
             del self._day_trades[symbol]
 
@@ -326,25 +326,23 @@ class StockExecutor:
         """Check if Pattern Day Trader rule would block new trades.
 
         PDT triggers when account < $25K and >3 day trades in 5 rolling days.
-        A day trade is a same-day round-trip (open+close) per symbol.
+        A day trade is a same-day round-trip: at least one buy AND one sell
+        in the same symbol within the same calendar day.
         """
         now = time.time()
-        today_start = now - (now % 86400)  # start of today in UTC epoch
+        today_start = int((now // 86400) * 86400)
         round_trip_count = 0
-        for symbol, timestamps in self._day_trades.items():
-            # A round-trip = >=2 trades on the same symbol within the same day
-            today_trades = [t for t in timestamps if t > today_start]
-            if len(today_trades) >= 2:
-                round_trip_count += 1
-            # Also count historical round-trips: group by calendar day
-            day_buckets: Dict[int, int] = {}
-            for t in timestamps:
+        for symbol, trades in self._day_trades.items():
+            # Group trades by calendar day
+            day_buckets: Dict[int, Dict[str, int]] = {}
+            for t, side in trades:
                 day = int((t // 86400) * 86400)
-                day_buckets[day] = day_buckets.get(day, 0) + 1
-            # Each day with >=2 trades on same symbol = 1 round-trip
-            # Only count today once (already counted above)
-            for day, count in day_buckets.items():
-                if count >= 2 and day != int(today_start):
+                if day not in day_buckets:
+                    day_buckets[day] = {"buy": 0, "sell": 0}
+                day_buckets[day][side] = day_buckets[day].get(side, 0) + 1
+            # Each day with both a buy AND a sell on same symbol = 1 round trip
+            for day, counts in day_buckets.items():
+                if counts.get("buy", 0) >= 1 and counts.get("sell", 0) >= 1:
                     round_trip_count += 1
 
         if round_trip_count > 3:
