@@ -219,7 +219,7 @@ class ExecutionAgent:
                     self._risk.clear_trailing_stop(event.symbol)
 
                 # Record per-model outcome for JANUS weight calibration
-                if self._janus and hasattr(closed, "model_predictions"):
+                if self._janus and closed.model_predictions:
                     actual_return = closed.pnl_pct / 100.0
                     for model_name, prediction in closed.model_predictions.items():
                         self._janus.record_outcome(
@@ -227,6 +227,17 @@ class ExecutionAgent:
                             predicted_signal=prediction,
                             actual_return=actual_return,
                         )
+
+                # Record per-model PnL for auto-retrainer weight adaptation
+                if self._retrainer and hasattr(self._retrainer, "record_trade") and closed.model_predictions:
+                    for model_name in closed.model_predictions:
+                        self._retrainer.record_trade({
+                            "model_name": model_name,
+                            "pnl": closed.pnl,
+                            "side": closed.side,
+                            "symbol": closed.symbol,
+                            "timestamp": closed.exit_timestamp or "",
+                        })
 
         if self._notifier:
             await self._notifier.send_message(
