@@ -62,75 +62,45 @@ class MonitorAgent:
         positions = self._router.get_all_positions()  # sync method — no await
         self._signaled_symbols.clear()
         if not positions:
-            logger.debug("No open positions to monitor")
             return
-        logger.info("Monitoring %d open position(s)", len(positions))
 
-        # Build a simple price provider from router
+        # Build current_prices dict for RiskManager.check_positions
+        current_prices: dict = {}
         for pos in positions:
             symbol = pos.get("symbol", "")
             if not symbol:
                 continue
-
             entry_price = pos.get("entry_price", 0)
             current_price = pos.get("current_price", entry_price)
-            amount = pos.get("base_amount", pos.get("amount", 0))
-            side = pos.get("side", "buy")
+            if current_price > 0 and abs(current_price - entry_price) > 1e-8:
+                current_prices[symbol] = current_price
 
-            if entry_price <= 0 or current_price <= 0 or amount <= 0:
-                continue
+        if not current_prices:
+            return
 
-            # Skip when current_price equals entry_price — likely stale fallback data
-            if abs(current_price - entry_price) < 1e-8:
-                logger.info("%s current_price == entry_price (%.2f) — skipping stale position", symbol, entry_price)
-                continue
+        # Delegate SL/TP/trailing-stop to RiskManager — unified logic
+        actions = self._risk.check_positions(positions, current_prices)
 
-            # Skip already-signaled symbols this cycle (dedup)
+        for action in actions:
+            symbol = action["symbol"]
             if symbol in self._signaled_symbols:
                 continue
+            self._signaled_symbols.add(symbol)
 
-            # Skip betting positions — SL/TP not applicable (binary outcome)
-            if side in ("BACK", "LAY", "PASS"):
-                continue
+            # Resolve amount from original position
+            amount = 0.0
+            for pos in positions:
+                if pos.get("symbol") == symbol:
+                    amount = pos.get("base_amount", pos.get("amount", 0.0))
+                    break
 
-            stop_loss_pct = self._settings.trading.stop_loss
-            take_profit_pct = self._settings.trading.take_profit
-
-            # Stop-loss & take-profit — direction-aware
-            # Positions store "long"/"buy" for longs, "short"/"sell" for shorts
-            if side in ("buy", "long"):
-                sl_triggered = current_price <= entry_price * (1 - stop_loss_pct)
-                tp_triggered = current_price >= entry_price * (1 + take_profit_pct)
-            elif side in ("sell", "short"):
-                sl_triggered = current_price >= entry_price * (1 + stop_loss_pct)
-                tp_triggered = current_price <= entry_price * (1 - take_profit_pct)
-            else:
-                logger.warning("Unknown side '%s' for %s — skipping SL/TP check", side, symbol)
-                continue
-
-            if sl_triggered:
-                self._signaled_symbols.add(symbol)
-                await self._bus.publish_exit_signal(
-                    ExitSignalEvent(
-                        symbol=symbol,
-                        asset_type=pos.get("asset_type", "unknown"),
-                        reason="stop_loss",
-                        price=current_price,
-                        amount=amount,
-                    )
+            await self._bus.publish_exit_signal(
+                ExitSignalEvent(
+                    symbol=symbol,
+                    asset_type=action.get("asset_type", "unknown"),
+                    reason=action["action"],
+                    price=action["current_price"],
+                    amount=amount,
                 )
-                logger.warning("%s stop-loss triggered @ %.2f", symbol, current_price)
-                continue
-
-            if tp_triggered:
-                self._signaled_symbols.add(symbol)
-                await self._bus.publish_exit_signal(
-                    ExitSignalEvent(
-                        symbol=symbol,
-                        asset_type=pos.get("asset_type", "unknown"),
-                        reason="take_profit",
-                        price=current_price,
-                        amount=amount,
-                    )
-                )
-                logger.info("%s take-profit triggered @ %.2f", symbol, current_price)
+            )
+            logger.info("%s %s triggered @ %.2f", symbol, action["action"], action["current_price"])

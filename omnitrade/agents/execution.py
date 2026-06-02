@@ -216,6 +216,7 @@ class ExecutionAgent:
                 )
                 if self._risk:
                     self._risk.record_return(closed.pnl_pct / 100.0)
+                    self._risk.clear_trailing_stop(event.symbol)
 
                 # Record per-model outcome for JANUS weight calibration
                 if self._janus and hasattr(closed, "model_predictions"):
