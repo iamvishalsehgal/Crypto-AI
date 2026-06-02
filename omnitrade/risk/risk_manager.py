@@ -553,7 +553,7 @@ class RiskManager:
         Returns:
             List of action dicts for positions that need closing, each with
             ``symbol``, ``action`` (``"stop_loss"`` or ``"take_profit"``),
-            and ``current_price``.
+            ``current_price``, and ``asset_type``.
         """
         actions: List[Dict] = []
         for pos in positions:
@@ -565,21 +565,30 @@ class RiskManager:
             entry = pos["entry_price"]
             side = pos.get("side", "long")
             pos_id = pos.get("id", symbol)
+            asset_type = pos.get("asset_type", "crypto")
+
+            def _make_action(action: str) -> Dict:
+                return {
+                    "symbol": symbol,
+                    "action": action,
+                    "current_price": price,
+                    "asset_type": asset_type,
+                }
 
             # Trailing stop update — direction-aware
             trailing_stop = self.update_trailing_stop_side_aware(pos_id, entry, price, side)
             if side in ("sell", "short"):
                 if price >= trailing_stop:
-                    actions.append({"symbol": symbol, "action": "trailing_stop", "current_price": price})
+                    actions.append(_make_action("trailing_stop"))
                     continue
             elif price <= trailing_stop:
-                actions.append({"symbol": symbol, "action": "trailing_stop", "current_price": price})
+                actions.append(_make_action("trailing_stop"))
                 continue
 
             if self.check_stop_loss(entry, price, side):
-                actions.append({"symbol": symbol, "action": "stop_loss", "current_price": price})
+                actions.append(_make_action("stop_loss"))
             elif self.check_take_profit(entry, price, side):
-                actions.append({"symbol": symbol, "action": "take_profit", "current_price": price})
+                actions.append(_make_action("take_profit"))
 
         return actions
 
