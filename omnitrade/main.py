@@ -878,7 +878,15 @@ class TradingBot:
                         ticker = crypto_exec.fetch_ticker(symbol)
                         prices[symbol] = ticker["last"]
                     except Exception:
-                        pass
+                        # Fallback to entry price so stop-loss/take-profit
+                        # still evaluated — stale price better than no check
+                        fallback = pos.get("entry_price", 0)
+                        if fallback > 0:
+                            prices[symbol] = fallback
+                            logger.warning(
+                                "Ticker fetch failed for %s — using entry_price=%.2f as fallback",
+                                symbol, fallback,
+                            )
 
         # Check for stop-loss / take-profit triggers
         actions = self.risk_manager.check_positions(positions, prices)
