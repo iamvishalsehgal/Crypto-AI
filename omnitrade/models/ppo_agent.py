@@ -24,10 +24,15 @@ from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 import pandas as pd
-import gymnasium as gym
-from stable_baselines3 import PPO
-from stable_baselines3.common.callbacks import EvalCallback, EarlyStoppingCallback
-from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
+try:
+    import gymnasium as gym
+    from stable_baselines3 import PPO
+    from stable_baselines3.common.callbacks import EvalCallback, EarlyStoppingCallback
+    from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
+    _SB3_AVAILABLE = True
+except ImportError:
+    _SB3_AVAILABLE = False
+    # gymnasium and stable_baselines3 are optional; only needed for RL agents
 
 from omnitrade.config.settings import Settings
 from omnitrade.utils.logger import get_logger
@@ -60,6 +65,11 @@ class PPOAgent:
         tensorboard_log: str = "./logs/ppo_tensorboard",
         model_dir: str = "./models/ppo",
     ) -> None:
+        if not _SB3_AVAILABLE:
+            raise ImportError(
+                "stable-baselines3 is required for PPOAgent. "
+                "Install with: pip install stable-baselines3"
+            )
         self._settings = settings
         self._model_cfg = settings.model
 
@@ -307,6 +317,11 @@ class RecurrentPPOAgent:
         tensorboard_log: str = "./logs/recurrent_ppo_tensorboard",
         model_dir: str = "./models/recurrent_ppo",
     ) -> None:
+        if not _SB3_AVAILABLE:
+            raise ImportError(
+                "stable-baselines3 is required for RecurrentPPOAgent. "
+                "Install with: pip install stable-baselines3"
+            )
         self._settings = settings
         self._model_cfg = settings.model
 
