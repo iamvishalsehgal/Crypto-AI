@@ -865,28 +865,40 @@ class TradingBot:
         if not positions:
             return
 
-        # Get current prices for crypto positions
+        # Get current prices for crypto + stock positions
         prices = {}
         crypto_exec = self.router.crypto_executor
-        if crypto_exec:
-            for pos in positions:
-                if pos.get("asset_type") != "crypto":
-                    continue
-                symbol = pos.get("symbol", "")
-                if symbol and symbol not in prices:
-                    try:
-                        ticker = crypto_exec.fetch_ticker(symbol)
-                        prices[symbol] = ticker["last"]
-                    except Exception:
-                        # Fallback to entry price so stop-loss/take-profit
-                        # still evaluated — stale price better than no check
-                        fallback = pos.get("entry_price", 0)
-                        if fallback > 0:
-                            prices[symbol] = fallback
-                            logger.warning(
-                                "Ticker fetch failed for %s — using entry_price=%.2f as fallback",
-                                symbol, fallback,
-                            )
+        stock_exec = self.router.stock_executor
+
+        for pos in positions:
+            symbol = pos.get("symbol", "")
+            if not symbol or symbol in prices:
+                continue
+
+            asset_type = pos.get("asset_type", "")
+            if asset_type == "crypto" and crypto_exec:
+                try:
+                    ticker = crypto_exec.fetch_ticker(symbol)
+                    prices[symbol] = ticker["last"]
+                except Exception:
+                    fallback = pos.get("entry_price", 0)
+                    if fallback > 0:
+                        prices[symbol] = fallback
+                        logger.warning(
+                            "Ticker fetch failed for %s — using entry_price=%.2f as fallback",
+                            symbol, fallback,
+                        )
+            elif asset_type == "stock" and stock_exec:
+                try:
+                    prices[symbol] = stock_exec._stock_price(symbol)
+                except Exception:
+                    fallback = pos.get("entry_price", 0)
+                    if fallback > 0:
+                        prices[symbol] = fallback
+                        logger.warning(
+                            "Stock price fetch failed for %s — using entry_price=%.2f",
+                            symbol, fallback,
+                        )
 
         # Check for stop-loss / take-profit triggers
         actions = self.risk_manager.check_positions(positions, prices)
