@@ -267,17 +267,31 @@ class BettingBacktester:
             )
 
             decimal_odds = self._american_to_decimal(odds)
-            if outcome == "win":
-                payout = stake * decimal_odds
-                pnl = payout - stake
-            elif outcome == "void":
-                payout = stake
-                pnl = 0.0
+            if signal.side == "LAY":
+                liability = stake * (decimal_odds - 1.0)
+                if outcome == "win":
+                    # Layer keeps backer's stake as profit
+                    payout = liability + stake  # return liability + profit
+                    pnl = stake
+                elif outcome == "void":
+                    payout = liability  # return liability only
+                    pnl = 0.0
+                else:  # loss
+                    payout = 0.0
+                    pnl = -liability
+                bankroll = bankroll - liability + payout
             else:
-                payout = 0.0
-                pnl = -stake
+                if outcome == "win":
+                    payout = stake * decimal_odds
+                    pnl = payout - stake
+                elif outcome == "void":
+                    payout = stake
+                    pnl = 0.0
+                else:
+                    payout = 0.0
+                    pnl = -stake
+                bankroll = bankroll - stake + payout
 
-            bankroll = bankroll - stake + payout
             bankroll_history.append((features.index[i], bankroll))
             peak = max(peak, bankroll)
 
@@ -348,28 +362,31 @@ class BettingBacktester:
             )
 
             decimal_odds = self._american_to_decimal(odds)
-            if outcome == "win":
-                if signal.side == "LAY":
-                    # LAY win: liability returned + backer's stake as profit
-                    lay_liability = stake * (decimal_odds - 1)
-                    payout = lay_liability + stake
+            if signal.side == "LAY":
+                liability = stake * (decimal_odds - 1.0)
+                if outcome == "win":
+                    # Layer keeps backer's stake as profit
+                    payout = liability + stake
                     pnl = stake
-                else:
+                elif outcome == "void":
+                    payout = liability
+                    pnl = 0.0
+                else:  # loss — layer pays the liability
+                    payout = 0.0
+                    pnl = -liability
+                bankroll = bankroll - liability + payout
+            else:
+                if outcome == "win":
                     payout = stake * decimal_odds
                     pnl = payout - stake
-            elif outcome == "void":
-                payout = stake
-                pnl = 0.0
-            else:  # loss
-                if signal.side == "LAY":
-                    # LAY loss: layer pays the liability
-                    payout = 0.0
-                    pnl = -stake * (decimal_odds - 1)
+                elif outcome == "void":
+                    payout = stake
+                    pnl = 0.0
                 else:
                     payout = 0.0
                     pnl = -stake
+                bankroll = bankroll - stake + payout
 
-            bankroll = bankroll - stake + payout
             bankroll_history.append((features.index[i], bankroll))
             peak = max(peak, bankroll)
 
