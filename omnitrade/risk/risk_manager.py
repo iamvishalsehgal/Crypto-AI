@@ -567,6 +567,10 @@ class RiskManager:
             pos_id = pos.get("id", symbol)
             asset_type = pos.get("asset_type", "crypto")
 
+            # Betting positions settle on match outcome, not price — skip SL/TP/TS
+            if asset_type == "bet" or side in ("BACK", "LAY", "PASS"):
+                continue
+
             def _make_action(action: str) -> Dict:
                 return {
                     "symbol": symbol,
