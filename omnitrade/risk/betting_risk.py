@@ -10,8 +10,6 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-from typing import Any
-
 from omnitrade.config.settings import BettingSettings, Settings
 from omnitrade.utils.logger import get_logger
 from omnitrade.utils.odds import american_to_decimal
