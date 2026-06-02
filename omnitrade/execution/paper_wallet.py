@@ -179,7 +179,8 @@ class PaperWallet:
     def close_position(self, symbol: str, price: float) -> Optional[Dict]:
         """Close an open position at *price*.
 
-        Returns the order result, or ``None`` if no position exists.
+        Returns the order result with ``pnl`` and ``realized_pnl`` keys,
+        or ``None`` if no position exists.
         """
         positions = [p for p in self._positions if p["symbol"] == symbol]
         if not positions:
@@ -190,9 +191,24 @@ class PaperWallet:
         close_side = "buy" if pos_side in ("sell", "short") else "sell"
         total_base = sum(p.get("base_amount", 0) for p in positions)
         quote_amount = total_base * price
-        return self.simulate_order(
+
+        # Calculate realized PnL before position is removed
+        realized_pnl = 0.0
+        for p in positions:
+            entry = p.get("entry_price", 0)
+            base = p.get("base_amount", 0)
+            if pos_side in ("sell", "short"):
+                realized_pnl += (entry - price) * base
+            else:
+                realized_pnl += (price - entry) * base
+
+        result = self.simulate_order(
             symbol, close_side, quote_amount, price, base_amount=total_base,
         )
+        if result and result.get("status") == "filled":
+            result["pnl"] = round(realized_pnl, 8)
+            result["realized_pnl"] = result["pnl"]
+        return result
 
     def close_all_positions(self, price_provider) -> List[Dict]:
         """Close every open position.
