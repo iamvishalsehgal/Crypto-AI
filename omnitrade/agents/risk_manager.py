@@ -147,6 +147,7 @@ class RiskManagerAgent:
                 current_equity=current_equity,
                 current_price=event.price,
                 open_positions=open_positions,
+                data_timestamp=event.timestamp.timestamp(),
             )
             if not verdict.safe:
                 logger.warning("%s rejected — safety: %s", event.symbol, verdict.reason)
