@@ -378,6 +378,9 @@ class RiskManager:
 
     def track_equity(self, equity: float) -> None:
         """Update intraday peak/trough for true peak-to-trough drawdown."""
+        if not np.isfinite(equity):
+            logger.warning("track_equity called with non-finite equity=%.2f — ignoring", equity)
+            return
         if self._intraday_peak_equity is None or equity > self._intraday_peak_equity:
             self._intraday_peak_equity = equity
             self._intraday_trough_equity = equity
@@ -395,6 +398,12 @@ class RiskManager:
         When breached the manager enters *halt* mode and blocks all new
         trades until :meth:`reset_daily` is called.
         """
+        if not np.isfinite(portfolio_value):
+            logger.warning(
+                "check_daily_drawdown called with non-finite portfolio_value=%.2f",
+                portfolio_value,
+            )
+            return False
         self.track_equity(portfolio_value)
         if self._intraday_peak_equity is not None and self._intraday_peak_equity > 0:
             peak_to_trough = (
