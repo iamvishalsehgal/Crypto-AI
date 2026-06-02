@@ -206,7 +206,7 @@ class ExecutionAgent:
         elif asset_type == AssetType.BET and self._router.bet_executor:
             result = self._router.bet_executor.close_position(event.symbol)
 
-        if result and result.get("status") == "filled":
+        if result and result.get("status") in ("filled", "voided"):
             fill_price = result.get("price", event.price)
             closed = self._pnl.record_exit(event.symbol, fill_price)
             if closed:
