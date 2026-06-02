@@ -283,8 +283,10 @@ class StockExecutor:
             return {"status": "error", "reason": "Alpaca not connected", "symbol": symbol}
 
         try:
-            self._alpaca.close_position(symbol)
-            return {"status": "filled", "symbol": symbol}
+            order = self._alpaca.close_position(symbol)
+            price = float(order.filled_avg_price) if hasattr(order, 'filled_avg_price') and order.filled_avg_price else 0.0
+            qty = float(order.filled_qty) if hasattr(order, 'filled_qty') and order.filled_qty else 0.0
+            return {"status": "filled", "symbol": symbol, "price": price, "filled_amount": qty}
         except Exception as exc:
             logger.error("Close position failed for %s: %s", symbol, exc)
             return {"status": "error", "symbol": symbol, "reason": str(exc)}
