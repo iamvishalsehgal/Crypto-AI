@@ -879,7 +879,11 @@ class TradingBot:
             if asset_type == "crypto" and crypto_exec:
                 try:
                     ticker = crypto_exec.fetch_ticker(symbol)
-                    prices[symbol] = ticker["last"]
+                    last = ticker.get("last")
+                    if last is not None and np.isfinite(last) and last > 0:
+                        prices[symbol] = float(last)
+                    else:
+                        raise ValueError(f"Invalid ticker last price: {last}")
                 except Exception:
                     fallback = pos.get("entry_price", 0)
                     if fallback > 0:
@@ -890,7 +894,11 @@ class TradingBot:
                         )
             elif asset_type == "stock" and stock_exec:
                 try:
-                    prices[symbol] = stock_exec._stock_price(symbol)
+                    price = stock_exec._stock_price(symbol)
+                    if price is not None and np.isfinite(price) and price > 0:
+                        prices[symbol] = float(price)
+                    else:
+                        raise ValueError(f"Invalid stock price: {price}")
                 except Exception:
                     fallback = pos.get("entry_price", 0)
                     if fallback > 0:
