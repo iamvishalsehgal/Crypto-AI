@@ -709,6 +709,13 @@ class TradingBot:
             except Exception as exc:
                 logger.warning("Failed to store %s trade: %s", db_label, exc)
 
+            # Update safety guard stateful tracking (fee cap, rate limits, cooldowns)
+            await self.safety.record_trade(
+                symbol=result.get("symbol", signal.symbol),
+                fee=result.get("fee", 0.0),
+                is_loss=False,  # entry trade — PnL unknown until exit
+            )
+
         return result
 
     async def _process_symbol(self, symbol: str) -> None:
@@ -907,6 +914,14 @@ class TradingBot:
                     "asset_type": asset_type_str,
                 }
                 self.retrainer.record_trade(trade_record)
+
+                # Update safety guard with exit trade outcome
+                pnl = result.get("pnl", result.get("realized_pnl", 0.0)) or 0.0
+                await self.safety.record_trade(
+                    symbol=action["symbol"],
+                    fee=result.get("fee", 0.0),
+                    is_loss=pnl < 0,
+                )
 
     def stop(self) -> None:
         """Signal the bot to stop after the current cycle."""

@@ -480,6 +480,13 @@ class RiskManager:
         within_limit, adjusted = self.check_position_size(
             proposed, portfolio_state.equity, existing_exposure,
         )
+        if adjusted <= 0:
+            return TradeValidation(
+                approved=False,
+                adjusted_size=0.0,
+                reason="Position size capped to zero — cumulative exposure at limit",
+                risk_score=0.85,
+            )
         risk_score = 0.0 if within_limit else 0.4
 
         # 5. Concentration check — don't double-up on same symbol
