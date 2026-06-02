@@ -483,7 +483,7 @@ class RiskManager:
         # Stock positions use "shares", crypto uses "amount" — both represent
         # base quantity. Multiply by entry_price for USD exposure.
         existing_exposure = sum(
-            p.get("amount", p.get("shares", 0)) * p.get("entry_price", 0)
+            p.get("amount", p.get("shares", p.get("base_amount", 0))) * p.get("entry_price", 0)
             for p in portfolio_state.open_positions
         )
         within_limit, adjusted = self.check_position_size(
