@@ -216,6 +216,8 @@ class StockBacktester:
         for i in range(len(close) - forward_days):
             if i + forward_days >= limit:
                 continue  # Would peek beyond training boundary
+            if close[i] <= 1e-10:
+                continue
             fwd_return = (close[i + forward_days] - close[i]) / close[i]
             if fwd_return > threshold:
                 labels[i] = 1
