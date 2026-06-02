@@ -144,7 +144,7 @@ class ExecutionAgent:
         if result.get("status") == "filled":
             logger.info("Trade EXECUTED: %s %s @ %.2f", event.symbol, event.signal, event.price)
 
-            self._pnl.record_entry(result)
+            self._pnl.record_entry(result, model_predictions=event.metadata.get("individual_predictions"))
 
             if self._notifier:
                 await self._notifier.send_trade_alert(result)

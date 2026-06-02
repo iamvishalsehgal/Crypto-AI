@@ -20,6 +20,7 @@ class Trade:
     pnl: float = 0.0
     pnl_pct: float = 0.0
     status: str = "open"
+    model_predictions: Optional[dict] = None
 
 
 class PnLTracker:
@@ -31,7 +32,7 @@ class PnLTracker:
         self.closed_trades: List[Trade] = []
         self._peak_equity: float = initial_balance
 
-    def record_entry(self, trade_result: dict) -> None:
+    def record_entry(self, trade_result: dict, model_predictions: Optional[dict] = None) -> None:
         t = Trade(
             trade_id=trade_result.get("order_id", "?"),
             symbol=trade_result.get("symbol", "?"),
@@ -39,6 +40,7 @@ class PnLTracker:
             entry_price=trade_result.get("price", trade_result.get("odds", 0)),
             amount=trade_result.get("filled_amount", trade_result.get("stake", 0)),
             timestamp=trade_result.get("timestamp", ""),
+            model_predictions=model_predictions,
         )
         self.trades.append(t)
 
