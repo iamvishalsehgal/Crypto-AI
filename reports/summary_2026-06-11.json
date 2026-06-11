@@ -1,12 +1,12 @@
 {
-  "cycle": 5,
-  "timestamp": "2026-06-11T07:10:57.164147+00:00",
+  "cycle": 3,
+  "timestamp": "2026-06-11T11:08:03.471196+00:00",
   "portfolio": {
-    "balance_usd": 21000.0,
-    "equity": 21000.0,
-    "return_pct": 0.0,
-    "open_positions": 0,
-    "unrealized_pnl": 0,
+    "balance_usd": 20000.38,
+    "equity": 20000.38,
+    "return_pct": -4.76,
+    "open_positions": 1,
+    "unrealized_pnl": 0.0,
     "lanes": {
       "crypto": {
         "USDT": {
@@ -17,9 +17,14 @@
       },
       "stock": {
         "USD": {
-          "free": 10000.0,
+          "free": 8999.0,
           "used": 0.0,
-          "total": 10000.0
+          "total": 8999.0
+        },
+        "SPY": {
+          "free": 1.3784927699383573,
+          "used": 0.0,
+          "total": 1.3784927699383573
         }
       },
       "bet": {
@@ -33,20 +38,31 @@
     "safety_status": {
       "halted": false,
       "halt_reason": "",
-      "daily_fees": 0.0,
+      "daily_fees": 1.0,
       "daily_fee_cap": 50.0,
-      "daily_trades": 0,
-      "hourly_trades": 0,
+      "daily_trades": 1,
+      "hourly_trades": 1,
       "consecutive_losses": 0,
       "peak_equity": 21000.0,
-      "last_trade_times": {}
+      "last_trade_times": {
+        "SPY": "2026-06-11T11:04:04.689193+00:00"
+      }
     },
-    "positions": []
+    "positions": [
+      {
+        "symbol": "SPY",
+        "side": "buy",
+        "asset_type": "stock",
+        "entry": 725.4299926757812,
+        "current": 725.4299926757812,
+        "pnl": 0.0
+      }
+    ]
   },
   "pnl": {
-    "total_trades": 0,
+    "total_trades": 1,
     "closed_trades": 0,
-    "open_trades": 0,
+    "open_trades": 1,
     "total_pnl": 0,
     "win_rate_pct": 0.0,
     "avg_win": 0,
@@ -58,13 +74,53 @@
   "signals": {
     "BTC/USDT": {
       "symbol": "BTC/USDT",
-      "signal": "PAUSED",
-      "reason": "circuit breaker open"
+      "signal": "ERROR",
+      "reason": "data fetch: bybit GET https://api-testnet.bybit.com/v5/market/instruments-info?category=spot 403 Forbidden {\n     error:The Amazon CloudFront distribution is configured to block access from your country.\n}"
     },
     "ETH/USDT": {
       "symbol": "ETH/USDT",
-      "signal": "PAUSED",
-      "reason": "circuit breaker open"
+      "signal": "ERROR",
+      "reason": "data fetch: bybit GET https://api-testnet.bybit.com/v5/market/instruments-info?category=spot 403 Forbidden {\n     error:The Amazon CloudFront distribution is configured to block access from your country.\n}"
+    },
+    "stock:AAPL": {
+      "symbol": "AAPL",
+      "signal": "HOLD",
+      "confidence": 0.3,
+      "price": 291.5,
+      "timestamp": "2026-06-11T11:08:02.939516+00:00",
+      "asset_type": "stock"
+    },
+    "stock:TSLA": {
+      "symbol": "TSLA",
+      "signal": "HOLD",
+      "confidence": 0.33,
+      "price": 381.62,
+      "timestamp": "2026-06-11T11:08:03.129410+00:00",
+      "asset_type": "stock"
+    },
+    "stock:SPY": {
+      "symbol": "SPY",
+      "signal": "BUY",
+      "confidence": 0.6,
+      "price": 725.43,
+      "timestamp": "2026-06-11T11:08:03.267712+00:00",
+      "asset_type": "stock",
+      "trade_blocked": "Already have buy position in SPY \u2014 no stacking"
+    },
+    "bet:soccer_epl": {
+      "sport": "soccer_epl",
+      "signal": "SKIP",
+      "reason": "no odds data"
+    },
+    "bet:basketball_nba": {
+      "sport": "basketball_nba",
+      "signal": "SKIP",
+      "reason": "no odds data"
+    },
+    "bet:americanfootball_nfl": {
+      "sport": "americanfootball_nfl",
+      "signal": "SKIP",
+      "reason": "no odds data"
     }
   }
 }
