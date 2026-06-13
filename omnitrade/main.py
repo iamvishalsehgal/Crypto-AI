@@ -352,7 +352,7 @@ class TradingBot:
 
         # Market OHLCV
         try:
-            ohlcv = self.market_collector.fetch_ohlcv(symbol, timeframe="1h", limit=500)
+            ohlcv = self.market_collector.fetch_ohlcv(symbol, timeframe="1h", limit=2000)
             data["ohlcv"] = ohlcv
             logger.info("Fetched %d OHLCV candles", len(ohlcv))
         except Exception as exc:
@@ -412,9 +412,12 @@ class TradingBot:
         if features.empty:
             return {"signal": "HOLD", "confidence": 0.0, "reason": "No features available"}
 
-        # Check if ensemble has models registered
+        # Check if ensemble has models registered.
+        # Cold start: suppress trading until first retrain deploys models.
+        # RSI heuristic would seed PnL tracker + JanusBlender with noise.
         if not self.ensemble.get_model_weights():
-            return self._fallback_signal(features)
+            return {"signal": "HOLD", "confidence": 0.0,
+                    "reason": "COLD_START: no trained models — waiting for first retrain"}
 
         try:
             numeric_features = self._numeric_features(features)

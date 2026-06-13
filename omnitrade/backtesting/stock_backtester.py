@@ -268,13 +268,9 @@ class StockBacktester:
             amount_usd = self._initial_balance * 0.1
 
             if not trained:
-                rsi = float(row.get("rsi_14", 50))
-                if rsi < 30:
-                    signals[i] = {"side": "buy", "amount": amount_usd / price}
-                elif rsi > 70:
-                    signals[i] = {"side": "sell", "amount": amount_usd / price}
-                else:
-                    signals[i] = None
+                # Cold start: RSI heuristic would seed backtest with noise.
+                # Skip until models are trained.
+                signals[i] = None
                 continue
 
             try:

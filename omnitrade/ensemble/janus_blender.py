@@ -50,8 +50,8 @@ class JanusBlender:
         state_file: Path to persistence file.
     """
 
-    MIN_WEIGHT = 0.2
-    MAX_WEIGHT = 0.8
+    MIN_WEIGHT = 0.10
+    MAX_WEIGHT = 0.80
     ROLLING_WINDOW = 30
     REGIME_THRESHOLD = 0.15
     HOLD_THRESHOLD = 0.005  # 0.5% — tight enough to matter, loose enough for hourly bars

@@ -170,7 +170,7 @@ class AutoRetrainer:
         result: Dict[str, Any] = {}
         for symbol in self._settings.exchange.supported_symbols:
             try:
-                data = collector.fetch_ohlcv(symbol, limit=500)
+                data = collector.fetch_ohlcv(symbol, limit=2000)
                 if data is None or len(data) < _MIN_TRAINING_ROWS:
                     logger.warning("Insufficient crypto data for %s (%d rows)", symbol, len(data or []))
                     continue
@@ -185,47 +185,125 @@ class AutoRetrainer:
                     logger.warning("features empty after dropna for %s — skipping", symbol)
                     continue
 
-                labels = self._generate_labels(features, forward_days=1)
+                # 24-period forward for crypto hourly bars (1 day) — reduces label
+                # noise vs 1-period which is nearly white noise at hourly frequency.
+                labels = self._generate_labels(features, forward_days=24)
+
+                # Feature selection: rank by XGBoost importance on earliest 60%,
+                # keep top 15. Improves sample-to-feature ratio from ~6:1 to ~26:1.
+                try:
+                    from omnitrade.features.feature_selector import FeatureSelector
+                    selector = FeatureSelector(self._settings)
+                    sel_split = int(len(features) * 0.6)
+                    numeric_cols_all = [c for c in features.columns if pd.api.types.is_numeric_dtype(features[c])]
+                    selector.fit(
+                        features[numeric_cols_all].iloc[:sel_split],
+                        labels.iloc[:sel_split],
+                    )
+                    selected_cols = selector.select_top_k(k=min(15, len(numeric_cols_all)))
+                    if selected_cols:
+                        features = features[selected_cols]
+                        logger.info("Feature selection: %d → %d features for %s", len(numeric_cols_all), len(selected_cols), symbol)
+                except Exception as exc:
+                    logger.warning("Feature selection failed for %s: %s — using all features", symbol, exc)
                 if len(labels) < _MIN_TRAINING_ROWS:
                     continue
 
                 # Align features to labels (labels drops trailing forward_days rows)
                 features = features.loc[labels.index]
 
-                split = int(len(features) * 0.8)
-                X_train, X_val = features.iloc[:split], features.iloc[split:]
-                y_train, y_val = labels.iloc[:split], labels.iloc[split:]
+                # Chronological split with OOS validation gate.
+                # train (earliest 60%) | val (next 20%) | gate (most recent 20%).
+                # New model must beat current model on gate data to be deployed.
+                n = len(features)
+                train_end = int(n * 0.6)
+                val_end = int(n * 0.8)
+                X_train = features.iloc[:train_end]
+                X_val = features.iloc[train_end:val_end]
+                X_gate = features.iloc[val_end:]
+                y_train = labels.iloc[:train_end]
+                y_val = labels.iloc[train_end:val_end]
+                y_gate = labels.iloc[val_end:]
+
+                if len(X_gate) < 20:
+                    logger.warning("Gate set too small for %s (%d rows) — skipping OOS gate", symbol, len(X_gate))
+                    X_train = features.iloc[:train_end + len(X_val)]
+                    X_val = X_gate  # use gate as val if too small
+                    y_train = labels.iloc[:train_end + len(y_val)]
+                    y_val = y_gate
 
                 numeric_cols = [c for c in X_train.columns if pd.api.types.is_numeric_dtype(X_train[c])]
 
-                # XGBoost
+                def _gate_pass(new_model, old_model, gate_X, gate_y, model_name: str) -> bool:
+                    """Return True if new model should replace old on gate data."""
+                    if old_model is None:
+                        return True  # cold start — no old model to beat
+                    try:
+                        new_preds = new_model.predict(gate_X[numeric_cols])
+                        old_preds = old_model.predict(gate_X[numeric_cols])
+                        # Map string predictions to integers for comparison
+                        _map = {"SELL": -1, "HOLD": 0, "BUY": 1}
+                        new_acc = np.mean([_map.get(str(p), 0) == y for p, y in zip(new_preds, gate_y)])
+                        old_acc = np.mean([_map.get(str(p), 0) == y for p, y in zip(old_preds, gate_y)])
+                        passed = new_acc > old_acc
+                        logger.info(
+                            "OOS gate %s: new_acc=%.3f old_acc=%.3f → %s",
+                            model_name, new_acc, old_acc, "DEPLOY" if passed else "REJECT",
+                        )
+                        return passed
+                    except Exception as exc:
+                        logger.warning("OOS gate eval failed for %s: %s — deploying anyway", model_name, exc)
+                        return True  # deploy on gate eval failure rather than stall
+
+                # --- XGBoost ---
                 try:
                     from omnitrade.models.xgboost_model import XGBoostTrader
                     xgb = XGBoostTrader(self._settings)
                     xgb.train(X_train[numeric_cols], y_train, X_val[numeric_cols], y_val)
-                    xgb.save_model(str(self._models_dir / f"xgboost_{symbol.replace('/', '_')}"))
-                    if ensemble and hasattr(ensemble, "register_model"):
-                        existing = ensemble.get_model_weights() if hasattr(ensemble, "get_model_weights") else {}
-                        model_name = f"xgboost_{symbol}"
-                        ensemble.register_model(model_name, xgb, weight=existing.get(model_name, 1.0))
-                    result[f"xgboost_{symbol}"] = "retrained"
-                    logger.info("Crypto XGBoost retrained for %s", symbol)
+                    xgb_name = f"xgboost_{symbol.replace('/', '_')}"
+                    # Load current model for gate comparison
+                    old_xgb = None
+                    try:
+                        old_xgb = XGBoostTrader(self._settings)
+                        old_xgb.load_model(str(self._models_dir / xgb_name))
+                    except Exception:
+                        old_xgb = None
+                    if _gate_pass(xgb, old_xgb, X_gate, y_gate, xgb_name):
+                        xgb.save_model(str(self._models_dir / xgb_name))
+                        if ensemble and hasattr(ensemble, "register_model"):
+                            existing = ensemble.get_model_weights() if hasattr(ensemble, "get_model_weights") else {}
+                            ensemble.register_model(f"xgboost_{symbol}", xgb, weight=existing.get(f"xgboost_{symbol}", 1.0))
+                        result[f"xgboost_{symbol}"] = "retrained"
+                        logger.info("Crypto XGBoost retrained + DEPLOYED for %s", symbol)
+                    else:
+                        result[f"xgboost_{symbol}"] = "rejected_by_gate"
+                        logger.info("Crypto XGBoost retrained but REJECTED for %s", symbol)
                 except Exception as exc:
                     logger.error("Crypto XGBoost retrain failed: %s", exc)
                     result[f"xgboost_{symbol}"] = f"error: {exc}"
 
-                # LightGBM
+                # --- LightGBM ---
                 try:
                     from omnitrade.models.lightgbm_model import LightGBMTrader
                     lgb = LightGBMTrader(self._settings)
                     lgb.train(X_train[numeric_cols], y_train, X_val[numeric_cols], y_val)
-                    lgb.save_model(str(self._models_dir / f"lightgbm_{symbol.replace('/', '_')}"))
-                    if ensemble and hasattr(ensemble, "register_model"):
-                        existing = ensemble.get_model_weights() if hasattr(ensemble, "get_model_weights") else {}
-                        model_name = f"lightgbm_{symbol}"
-                        ensemble.register_model(model_name, lgb, weight=existing.get(model_name, 1.0))
-                    result[f"lightgbm_{symbol}"] = "retrained"
-                    logger.info("Crypto LightGBM retrained for %s", symbol)
+                    lgb_name = f"lightgbm_{symbol.replace('/', '_')}"
+                    old_lgb = None
+                    try:
+                        old_lgb = LightGBMTrader(self._settings)
+                        old_lgb.load_model(str(self._models_dir / lgb_name))
+                    except Exception:
+                        old_lgb = None
+                    if _gate_pass(lgb, old_lgb, X_gate, y_gate, lgb_name):
+                        lgb.save_model(str(self._models_dir / lgb_name))
+                        if ensemble and hasattr(ensemble, "register_model"):
+                            existing = ensemble.get_model_weights() if hasattr(ensemble, "get_model_weights") else {}
+                            ensemble.register_model(f"lightgbm_{symbol}", lgb, weight=existing.get(f"lightgbm_{symbol}", 1.0))
+                        result[f"lightgbm_{symbol}"] = "retrained"
+                        logger.info("Crypto LightGBM retrained + DEPLOYED for %s", symbol)
+                    else:
+                        result[f"lightgbm_{symbol}"] = "rejected_by_gate"
+                        logger.info("Crypto LightGBM retrained but REJECTED for %s", symbol)
                 except Exception as exc:
                     logger.error("Crypto LightGBM retrain failed: %s", exc)
                     result[f"lightgbm_{symbol}"] = f"error: {exc}"
@@ -500,14 +578,16 @@ class AutoRetrainer:
             for name, _ in models:
                 weights[name] = round(w, 3)
             logger.warning("All models have negative PnL — equal weighting applied")
-        elif pnl_range < 0.01:
-            # All models similar — equal weight
+        elif pnl_range < 1.0:
+            # PnL differences under $1 — effectively equal, avoid noise amplification
             w = 1.0 / len(models)
             for name, _ in models:
                 weights[name] = round(w, 3)
         else:
             shifted = pnls - pnls.min()
-            temp = max(pnl_range, 0.01)
+            # Use range as temperature — larger range = stronger differentiation.
+            # Floor at 1.0 prevents tiny PnL differences from creating extreme weights.
+            temp = max(pnl_range, 1.0)
             exp_pnl = np.exp(shifted / temp)
             total = exp_pnl.sum()
             for (name, _), e in zip(models, exp_pnl):

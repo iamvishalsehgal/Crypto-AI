@@ -182,7 +182,7 @@ class BacktestEngine:
         strategy_func: Callable[[pd.DataFrame, int], Optional[Dict]],
         data: pd.DataFrame,
         n_simulations: int = 1000,
-        noise_std: float = 0.01,
+        noise_std: float = 0.02,
         seed: Optional[int] = None,
     ) -> BacktestResult:
         """Run Monte Carlo simulations to estimate PnL distributions.
@@ -639,9 +639,9 @@ class BacktestEngine:
                 elif "D" in freq_upper:
                     periods_per_year = 365  # crypto trades daily
                 else:
-                    periods_per_year = 252
+                    periods_per_year = 365  # crypto default — trades 365d
             except (TypeError, ValueError):
-                periods_per_year = 252
+                periods_per_year = 365
             annualisation_factor = periods_per_year / max(n_periods, 1)
             if total_return <= -1.0:
                 annualised_return = -1.0

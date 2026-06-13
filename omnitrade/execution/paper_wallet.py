@@ -13,6 +13,10 @@ from typing import Any, Dict, List, Optional
 
 import pandas as pd
 
+from omnitrade.utils.logger import get_logger
+
+logger = get_logger(__name__)
+
 
 class PaperWallet:
     """Simulated account: multi-asset balances, positions, trade history.

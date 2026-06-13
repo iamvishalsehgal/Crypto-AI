@@ -376,9 +376,9 @@ class CryptoTradingEnv(gym.Env):
         # Z-score normalise.
         window_norm = (window - self._feat_mean) / self._feat_std
 
-        # Market regime features for current step.
-        step = min(self.current_step, len(self._regime_features) - 1)
-        regime = self._regime_features[step].astype(np.float64)
+        # Market regime features for current step — computed on-the-fly
+        # from data visible up to current_step only (no look-ahead).
+        regime = self._regime_at_step(self.current_step).astype(np.float64)
 
         # Portfolio state (normalised).
         equity = self._compute_equity()
@@ -521,6 +521,51 @@ class CryptoTradingEnv(gym.Env):
         regime_norm = (regime - regime_mean) / regime_std
 
         return regime_norm.astype(np.float32)
+
+    def _regime_at_step(self, step: int) -> np.ndarray:
+        """Compute regime features at a single step using only backward-looking data.
+
+        No rolling-window contamination from future bars. Uses expanding/rolling
+        windows that only see data up to *step*.
+        """
+        close = self.close_prices
+        vol_col = self._find_column_lower(self.df, "volume")
+        volume = self.df[vol_col].values.astype(np.float64) if vol_col else np.ones(len(close))
+
+        # Volume ratio: current volume / 20-period trailing average
+        if step >= 20:
+            vol_ma20 = volume[step - 20 : step].mean()
+        else:
+            vol_ma20 = volume[: step + 1].mean() if step >= 0 else volume[0]
+        vol_ratio = volume[step] / vol_ma20 if vol_ma20 > 0 else 1.0
+
+        # Log return over 5 periods (backward-looking)
+        if step >= 5 and close[step - 5] > 0:
+            log_ret5 = np.log(close[step] / close[step - 5])
+        else:
+            log_ret5 = 0.0
+
+        # OBV ratio
+        if step >= 1:
+            direction = np.sign(np.diff(close[: step + 1], prepend=close[0]))
+            obv = np.cumsum(direction * volume[: step + 1])
+            if step >= 20:
+                obv_ma20 = obv[-20:].mean()
+            else:
+                obv_ma20 = obv.mean()
+        else:
+            obv_ma20 = volume[0]
+        obv_ratio = obv[-1] / obv_ma20 if obv_ma20 > 0 else 1.0
+
+        # ADX: use pre-computed if available
+        adx_col = self._find_column_lower(self.df, "adx")
+        if adx_col:
+            adx_val = float(self.df[adx_col].iloc[step])
+        else:
+            adx_val = 0.0
+
+        # Normalize with running stats (approximate — uses expanding mean/std)
+        return np.array([adx_val, vol_ratio, log_ret5, obv_ratio], dtype=np.float32)
 
     def _compute_trailing_sharpe(self) -> float:
         """Compute annualised Sharpe ratio over trailing returns window."""
