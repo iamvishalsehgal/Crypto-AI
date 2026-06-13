@@ -26,7 +26,6 @@ class TechnicalFeatures:
     # construction
     # ------------------------------------------------------------------
     def __init__(self, settings: Settings) -> None:
-        self.settings = settings
         logger.info("TechnicalFeatures initialised")
 
     # ------------------------------------------------------------------
@@ -61,8 +60,10 @@ class TechnicalFeatures:
         self._validate_ohlcv(df)
         result = df.copy()
 
+        indicator_names = ["rsi", "macd", "bollinger", "ema", "atr", "obv",
+                           "vwap", "stochastic", "adx", "ichimoku", "fibonacci"]
         indicators_succeeded = 0
-        indicators_total = 11
+        indicators_total = len(indicator_names)
 
         try:
             result["rsi"] = self.compute_rsi(df)
@@ -144,20 +145,30 @@ class TechnicalFeatures:
         # Post-process: replace Inf with NaN, then forward-fill any remaining NaN
         indicator_cols = [c for c in result.columns if c not in df.columns]
         result[indicator_cols] = result[indicator_cols].replace([np.inf, -np.inf], np.nan)
-        nan_count = result[indicator_cols].isna().sum().sum()
-        if nan_count > 0:
+        nan_before = result[indicator_cols].isna().sum().sum()
+        if nan_before > 0:
             # Forward-fill only — bfill() introduces look-ahead bias in backtesting.
             result[indicator_cols] = result[indicator_cols].ffill()
-            # Drop rows where warmup NaNs persist (e.g., start of backtest)
+            # Drop rows where ALL indicators are NaN (start of warmup).
+            # Partial-NaN rows survive — consumers should guard with NaN checks.
             all_nan = result[indicator_cols].isna().all(axis=1)
+            partial_nan = result[indicator_cols].isna().any(axis=1)
+            if partial_nan.any() and not all_nan[partial_nan].all():
+                logger.warning(
+                    "Technical features: %d rows have partial NaN indicators "
+                    "(warmup periods differ per indicator). Downstream models "
+                    "should handle NaN features.",
+                    partial_nan.sum() - (all_nan & partial_nan).sum(),
+                )
             if all_nan.any():
                 result = result.loc[~all_nan]
-                logger.warning("Dropped %d rows with all-NaN indicators (warmup period)", all_nan.sum())
-            logger.warning(
-                "Technical features: replaced Inf and forward-filled %d NaN values "
-                "in indicator columns",
-                nan_count,
-            )
+            remaining = result[indicator_cols].isna().sum().sum()
+            if nan_before > 0:
+                logger.warning(
+                    "Technical features: replaced Inf, forward-filled %d NaN values "
+                    "(%d remain at start of series)",
+                    nan_before - remaining, remaining,
+                )
 
         logger.info(
             "Technical features computed: %d/%d indicators, %d columns added",
@@ -418,10 +429,19 @@ class TechnicalFeatures:
         typical_price = (df["high"] + df["low"] + df["close"]) / 3.0
         tp_vol = typical_price * df["volume"]
 
-        if reset_daily and isinstance(df.index, pd.DatetimeIndex):
-            date = df.index.normalize()
-            cum_tp_vol = tp_vol.groupby(date).cumsum()
-            cum_vol = df["volume"].groupby(date).cumsum().replace(0, np.nan)
+        if reset_daily:
+            if isinstance(df.index, pd.DatetimeIndex):
+                date = df.index.normalize()
+                cum_tp_vol = tp_vol.groupby(date).cumsum()
+                cum_vol = df["volume"].groupby(date).cumsum().replace(0, np.nan)
+            else:
+                logger.warning(
+                    "VWAP daily reset requires DatetimeIndex; got %s. "
+                    "Falling back to cumulative VWAP.",
+                    type(df.index).__name__,
+                )
+                cum_tp_vol = tp_vol.cumsum()
+                cum_vol = df["volume"].cumsum().replace(0, np.nan)
         else:
             cum_tp_vol = tp_vol.cumsum()
             cum_vol = df["volume"].cumsum().replace(0, np.nan)

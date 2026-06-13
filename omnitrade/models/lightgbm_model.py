@@ -19,7 +19,7 @@ Usage::
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, Optional, Union
+from typing import Any, Dict, Union
 
 import numpy as np
 import pandas as pd
@@ -200,7 +200,7 @@ class LightGBMTrader:
         if isinstance(X, pd.DataFrame):
             X_array = X.values
         else:
-            X_array = np.asarray(X)
+            X_array = np.asarray(X, dtype=np.float64)
         if not np.isfinite(X_array).all():
             raise RuntimeError("LightGBMTrader.predict_proba received NaN or Inf values")
         return self._model.predict_proba(X)
@@ -260,8 +260,8 @@ class LightGBMTrader:
                 self._feature_names = list(self._model.feature_name_)
             logger.info("LightGBM model loaded from %s (joblib)", path)
             return
-        except (ValueError, EOFError, OSError, ModuleNotFoundError):
-            logger.debug("Not a valid joblib file, trying booster text format: %s", path)
+        except Exception as exc:
+            logger.debug("Not a valid joblib file (%s: %s), trying booster text format: %s", type(exc).__name__, exc, path)
 
         logger.warning(
             "LightGBM fallback load: reconstructing model wrapper from booster text. "
@@ -270,7 +270,7 @@ class LightGBMTrader:
         )
         booster = lgb.Booster(model_file=str(path))
         self._model = LGBMClassifier(
-            n_estimators=booster.num_trees(),
+            n_estimators=booster.num_trees() // 3,  # multiclass: 3 trees per round
             verbose=-1, random_state=42, n_jobs=-1,
         )
         self._model._Booster = booster
@@ -299,7 +299,14 @@ class LightGBMTrader:
     @staticmethod
     def _remap_labels(y: Union[np.ndarray, pd.Series]) -> np.ndarray:
         """Map {-1, 0, 1} -> {0, 1, 2}."""
-        arr = np.asarray(y, dtype=int)
+        arr = np.asarray(y, dtype=float)
+        if np.isnan(arr).any():
+            raise ValueError("Labels contain NaN values")
+        arr = arr.astype(int)
+        if not set(np.unique(arr)).issubset({-1, 0, 1}):
+            raise ValueError(
+                f"Labels must be in {{-1, 0, 1}}, got {sorted(set(np.unique(arr)))}"
+            )
         return arr + 1
 
     @staticmethod

@@ -53,7 +53,7 @@ class MarketDataCollector:
         """
         self._settings = settings
 
-        exchange_id: str = settings.exchange.name
+        exchange_id: str = settings.exchange.name.lower()
         exchange_cls = getattr(ccxt, exchange_id, None)
         if exchange_cls is None:
             raise ValueError(f"Unsupported exchange: {exchange_id}")

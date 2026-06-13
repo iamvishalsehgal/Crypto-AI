@@ -145,7 +145,12 @@ class PortfolioAllocator:
         if not volatilities:
             return {}
         investable = total_capital * (1.0 - reserve_frac)
-        inv_vol = {at: 1.0 / max(v, 1e-8) for at, v in volatilities.items()}
+        inv_vol = {}
+        for at, v in volatilities.items():
+            if not np.isfinite(v) or v <= 0:
+                inv_vol[at] = 0.0
+            else:
+                inv_vol[at] = 1.0 / v
         total_inv = sum(inv_vol.values())
         if total_inv == 0:
             return {}
@@ -197,8 +202,12 @@ class AssetRouter:
         self._safety = safety
 
         # Validate mode consistency with settings
-        from omnitrade.execution.mode_guard import validate_trading_mode
-        settings_mode = "paper" if validate_trading_mode(self._settings) else "live"
+        try:
+            from omnitrade.execution.mode_guard import validate_trading_mode
+            settings_mode = "paper" if validate_trading_mode(self._settings) else "live"
+        except Exception as exc:
+            logger.exception("validate_trading_mode failed, defaulting to paper: %s", exc)
+            settings_mode = "paper"
         if mode != settings_mode:
             logger.warning(
                 "AssetRouter mode=%s but settings imply mode=%s — using settings mode",
@@ -439,16 +448,31 @@ class AssetRouter:
         report: Dict[str, Any] = {}
         report["allocator"] = self._portfolio.get_drift_report()
 
-        # actual equity per lane
-        bal = self.get_unified_balance()
+        # actual equity per lane — compute market value, not raw coin sums.
+        # get_unified_balance() returns raw per-currency balances (e.g.,
+        # 0.5 BTC + 5000 USDT). Summing these directly mixes units
+        # (0.5 + 5000 = 5000.5).  Compute USD-equivalent instead.
         actual: Dict[str, float] = {}
-        for lane_name, lane_bal in bal.get("by_lane", {}).items():
-            if isinstance(lane_bal, dict) and "error" not in lane_bal:
-                total = 0.0
-                for currency, amounts in lane_bal.items():
-                    if isinstance(amounts, dict) and "total" in amounts:
-                        total += amounts["total"]
-                actual[lane_name] = round(total, 2)
+        for asset_type, executor in self._executors.items():
+            try:
+                bal = executor.get_balance()
+                lane_usd = 0.0
+                for currency, amounts in bal.items():
+                    if currency in ("USDT", "USD") and isinstance(amounts, dict) and "total" in amounts:
+                        lane_usd += amounts["total"]
+                # Add position market value for lanes where balance is cash-only.
+                # Paper wallets report cash-only; live Alpaca returns equity=total.
+                if asset_type == AssetType.STOCK:
+                    if getattr(executor, "paper_mode", True):
+                        for pos in executor.get_positions():
+                            lane_usd += pos.get("base_amount", 0) * pos.get("current_price", pos.get("entry_price", 0))
+                else:
+                    for pos in executor.get_positions():
+                        base = pos.get("base_amount", 0) or pos.get("contracts", 0)
+                        lane_usd += base * pos.get("current_price", pos.get("entry_price", 0))
+                actual[asset_type.value] = round(lane_usd, 2)
+            except Exception as exc:
+                logger.warning("Balance fetch failed for %s allocation report: %s", asset_type.value, exc)
         report["actual"] = actual
 
         # build current_equity by AssetType

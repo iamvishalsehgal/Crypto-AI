@@ -96,6 +96,13 @@ class BettingExecutor:
         model_prob = signal.metadata.get("model_prob", signal.confidence)
         implied_prob = signal.metadata.get("implied_prob", 0.5)
         odds = signal.metadata.get("odds", 0)
+        # Reject NaN/Inf probabilities — they corrupt Kelly sizing downstream
+        if not np.isfinite(model_prob) or not np.isfinite(implied_prob):
+            return {
+                "order_id": None, "status": "rejected",
+                "reason": f"NaN/Inf probability: model={model_prob}, implied={implied_prob}",
+                "symbol": signal.symbol,
+            }
         if odds == 0 and signal.price > 0:
             odds = signal.price
         if odds == 0:
@@ -114,6 +121,7 @@ class BettingExecutor:
             odds_american=odds,
             bankroll=self._bankroll,
             sport_key=sport_key,
+            side=signal.side,
         )
 
         if not validation.approved:
@@ -136,19 +144,24 @@ class BettingExecutor:
         bet_id = str(uuid.uuid4())[:12]
         now = datetime.now(timezone.utc).isoformat()
 
-        self._bankroll -= stake
-        try:
-            self.risk_manager.record_bet(signal.symbol, stake, sport_key)
-        except Exception:
-            self._bankroll += stake  # Rollback on failure
-            raise
-
-        # For LAY bets: bankroll deduction = lay_liability, not stake.
-        # If odds < 2.0, liability < stake → credit back difference.
+        # LAY: bankroll deducted by full liability (stake * (odds-1)).
+        # BACK: bankroll deducted by stake only.
+        # Single atomic deduction — no two-step subtract.
         lay_liability = stake * (american_to_decimal(odds) - 1) if signal.side == "LAY" else 0.0
-        if signal.side == "LAY":
-            extra_risk = lay_liability - stake
-            self._bankroll -= extra_risk  # may be positive (deduct) or negative (credit)
+        exposure = lay_liability if signal.side == "LAY" else stake
+        deduction = exposure
+        if deduction > self._bankroll:
+            return {
+                "order_id": None, "status": "rejected",
+                "reason": f"Bankroll ${self._bankroll:.2f} insufficient for ${deduction:.2f} exposure",
+                "symbol": signal.symbol,
+            }
+        self._bankroll -= deduction
+        try:
+            self.risk_manager.record_bet(signal.symbol, stake, sport_key, exposure=exposure)
+        except Exception:
+            self._bankroll += deduction
+            raise
 
         bet = {
             "order_id": bet_id,
@@ -165,6 +178,7 @@ class BettingExecutor:
             "payout": 0.0,
             "pnl": 0.0,
             "lay_liability": round(lay_liability, 2),
+            "sport_key": sport_key,
         }
         self._bets.append(bet)
         self._bet_history.append(bet.copy())
@@ -219,9 +233,8 @@ class BettingExecutor:
                 bet["status"] = BET_STATUS_WON
                 self.risk_manager.record_win()
             elif outcome == "loss":  # selection wins → LAY loses, pays liability
-                liability = stake * (decimal_odds - 1)
                 payout = 0.0
-                pnl = -liability
+                pnl = -lay_liability
                 bet["status"] = BET_STATUS_LOST
                 self.risk_manager.record_loss()
             else:
@@ -246,6 +259,15 @@ class BettingExecutor:
                 bet["status"] = BET_STATUS_VOID
 
         self._daily_pnl += pnl
+
+        sport_key = bet.get("sport_key", "")
+        if sport_key:
+            try:
+                # For LAY, release liability not stake
+                rel_exposure = bet.get("lay_liability", 0) if bet.get("side") == "LAY" else bet.get("stake", 0)
+                self.risk_manager.release_exposure(bet["symbol"], bet["stake"], sport_key, exposure=rel_exposure)
+            except Exception:
+                logger.exception("Failed to release exposure for %s", bet["symbol"])
 
         self._bankroll += payout
         bet["payout"] = round(payout, 2)
@@ -287,7 +309,9 @@ class BettingExecutor:
         for b in self._bets:
             if b.get("status") == BET_STATUS_OPEN:
                 if b.get("side") == "LAY":
-                    used += b.get("lay_liability", b.get("stake", 0) * (american_to_decimal(b.get("odds", -110)) - 1))
+                    odds_val = b.get("odds", -110)
+                    dec_odds = american_to_decimal(odds_val) if odds_val != 0 else 2.0
+                    used += b.get("lay_liability", b.get("stake", 0) * (dec_odds - 1))
                 else:
                     used += b.get("stake", 0)
         return {

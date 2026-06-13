@@ -273,8 +273,7 @@ class CryptoTradingEnv(gym.Env):
             trade_taken = self._execute_buy(current_price)
             txn_cost = self.transaction_fee if trade_taken else 0.0
         elif action == ACTION_SELL:
-            realised_pnl = self._execute_sell(current_price)
-            trade_taken = realised_pnl != 0.0
+            trade_taken = self._execute_sell(current_price)
             txn_cost = self.transaction_fee if trade_taken else 0.0
 
         # -- advance time ----------------------------------------------------
@@ -428,12 +427,15 @@ class CryptoTradingEnv(gym.Env):
         )
         return True
 
-    def _execute_sell(self, price: float) -> float:
-        """Close the oldest open position. Returns realised PnL (0 if none)."""
+    def _execute_sell(self, price: float) -> bool:
+        """Close the oldest open position (FIFO). Returns True if a trade was executed."""
         if not self.positions:
-            return 0.0
+            return False
 
-        pos = self.positions.pop(0)  # FIFO
+        pos = self.positions.pop(0)
+        if pos.entry_price <= 0:
+            self.balance += pos.size  # return original investment
+            return True
         price_change_pct = (price - pos.entry_price) / pos.entry_price
         proceeds = pos.size * (1.0 + price_change_pct)
         fee = proceeds * self.transaction_fee
@@ -454,7 +456,7 @@ class CryptoTradingEnv(gym.Env):
                 pnl_pct=pnl_pct,
             )
         )
-        return pnl / self.initial_balance
+        return True
 
     def _unrealised_pnl(self) -> float:
         """Sum of unrealised PnL across all open positions."""
@@ -463,21 +465,21 @@ class CryptoTradingEnv(gym.Env):
         current_price = self.close_prices[min(self.current_step, len(self.close_prices) - 1)]
         total = 0.0
         for pos in self.positions:
+            if pos.entry_price <= 0:
+                continue
             price_change_pct = (current_price - pos.entry_price) / pos.entry_price
             total += pos.size * price_change_pct
         return total
 
     def _compute_equity(self) -> float:
         """Total equity = cash balance + unrealised value of positions."""
-        return self.balance + sum(
-            pos.size
-            + pos.size
-            * (
-                (self.close_prices[min(self.current_step, len(self.close_prices) - 1)] - pos.entry_price)
-                / pos.entry_price
-            )
-            for pos in self.positions
-        )
+        total = self.balance
+        for pos in self.positions:
+            if pos.entry_price <= 0:
+                continue
+            price = self.close_prices[min(self.current_step, len(self.close_prices) - 1)]
+            total += pos.size * (price / pos.entry_price)
+        return total
 
     def _compute_regime_features(self) -> np.ndarray:
         """Pre-compute market regime features for every time step.

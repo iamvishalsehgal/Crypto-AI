@@ -101,23 +101,28 @@ class PaperWallet:
                 "reason": f"exec_price={exec_price} yields zero base amount",
                 "timestamp": datetime.now(timezone.utc).isoformat(),
             }
-        fee_cost = amount_quote * fee
         base_asset = symbol.split("/")[0]
 
         if side == "buy":
             current_balance = self._balances.get(self.base_currency, 0.0)
             if current_balance < amount_quote:
-                raise ValueError(
-                    f"Insufficient balance: {symbol} buy requires {amount_quote:.2f} "
-                    f"{self.base_currency} but only {current_balance:.2f} available"
+                logger.warning(
+                    "Insufficient balance: %s buy requires %.2f %s but only %.2f available",
+                    symbol, amount_quote, self.base_currency, current_balance,
                 )
-            # Fee charged in received asset on buys (exchange convention)
+                return {
+                    "order_id": None, "symbol": symbol, "side": side,
+                    "status": "rejected",
+                    "reason": f"Insufficient balance: need {amount_quote:.2f} {self.base_currency}, have {current_balance:.2f}",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                }
             base_fee = (filled_base * fee) if filled_base > 0 else 0.0
             net_base = filled_base - base_fee
             self._balances[self.base_currency] = current_balance - amount_quote
             self._balances[base_asset] = (
                 self._balances.get(base_asset, 0.0) + net_base
             )
+            fee_cost = base_fee * exec_price  # quote-currency equivalent
             self._positions.append({
                 "id": str(uuid.uuid4())[:8],
                 "symbol": symbol,
@@ -125,15 +130,23 @@ class PaperWallet:
                 "entry_price": exec_price,
                 "base_amount": net_base,
                 "quote_amount": amount_quote,
+                "entry_fee": fee_cost,
                 "timestamp": datetime.now(timezone.utc).isoformat(),
             })
         else:
             held = self._balances.get(base_asset, 0.0)
             if held < filled_base:
-                raise ValueError(
-                    f"Naked short rejected: {symbol} sell {filled_base:.6f} {base_asset} "
-                    f"but only {held:.6f} held"
+                logger.warning(
+                    "Naked short rejected: %s sell %.6f %s but only %.6f held",
+                    symbol, filled_base, base_asset, held,
                 )
+                return {
+                    "order_id": None, "symbol": symbol, "side": side,
+                    "status": "rejected",
+                    "reason": f"Naked short: need {filled_base:.6f} {base_asset}, have {held:.6f}",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                }
+            fee_cost = amount_quote * fee
             self._balances[self.base_currency] = (
                 self._balances.get(self.base_currency, 0.0) + amount_quote - fee_cost
             )
@@ -192,7 +205,7 @@ class PaperWallet:
         total_base = sum(p.get("base_amount", 0) for p in positions)
         quote_amount = total_base * price
 
-        # Calculate realized PnL before position is removed
+        # Calculate realized PnL before position is removed (gross, sans fees)
         realized_pnl = 0.0
         for p in positions:
             entry = p.get("entry_price", 0)
@@ -206,7 +219,14 @@ class PaperWallet:
             symbol, close_side, quote_amount, price, base_amount=total_base,
         )
         if result and result.get("status") == "filled":
-            result["pnl"] = round(realized_pnl, 8)
+            # Subtract close-side fee. Entry-side fees were already embedded in
+            # net_base at purchase, so gross PnL minus close fee = realized.
+            close_fee = float(result.get("fee", 0) or 0)
+            net_pnl = realized_pnl - close_fee
+            # Also account for entry fees stored in position metadata
+            for p in positions:
+                net_pnl -= float(p.get("entry_fee", 0) or 0)
+            result["pnl"] = round(net_pnl, 8)
             result["realized_pnl"] = result["pnl"]
         return result
 

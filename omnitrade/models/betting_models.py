@@ -59,8 +59,8 @@ class ValueBettingModel:
         numeric = features.select_dtypes(include=[np.number])
         self._feature_names = list(numeric.columns)
 
-        if len(numeric) < 20:
-            return {"status": "insufficient_numeric_features", "rows": len(numeric)}
+        if numeric.shape[1] < 2:
+            return {"status": "insufficient_numeric_features", "columns": numeric.shape[1]}
 
         self._model = LogisticRegression(
             C=1.0,
@@ -108,7 +108,7 @@ class ValueBettingModel:
             )
 
         row = features.iloc[[-1]] if len(features) > 1 else features
-        numeric = row.select_dtypes(include=[np.number])
+        numeric = row.select_dtypes(include=[np.number]).copy()
 
         missing = set(self._feature_names) - set(numeric.columns)
         for col in missing:
@@ -124,8 +124,6 @@ class ValueBettingModel:
 
         try:
             proba = self._model.predict_proba(numeric)
-            if hasattr(proba, "values"):
-                proba = proba.values
             model_prob = float(proba[0][1])  # probability of home win (class 1)
         except Exception as exc:
             logger.error("Betting model prediction failed: %s — returning PASS", exc)
@@ -134,8 +132,13 @@ class ValueBettingModel:
                 metadata={"error": str(exc)},
             )
 
-        implied_prob = features.get("prob_home", pd.Series([0.5])).iloc[-1]
-        implied_prob = float(implied_prob) if not np.isnan(implied_prob) else 0.5
+        prob_col = features.get("prob_home")
+        if prob_col is not None and len(prob_col) > 0:
+            implied_prob = float(prob_col.iloc[-1])
+            if np.isnan(implied_prob):
+                implied_prob = 0.5
+        else:
+            implied_prob = 0.5
 
         edge = model_prob - implied_prob
         min_edge = self._betting.min_edge_pct
@@ -153,18 +156,25 @@ class ValueBettingModel:
         symbol = features.get("home_team", pd.Series(["unknown"])).iloc[-1] if "home_team" in features.columns else "unknown"
         away = features.get("away_team", pd.Series([""])).iloc[-1] if "away_team" in features.columns else ""
 
+        # Convert implied probability to American odds for downstream use.
+        # 1/implied_prob gives decimal odds; convert to American.
+        from omnitrade.utils.odds import decimal_to_american as _d2a
+        decimal_odds = 1.0 / max(implied_prob, 1e-10) if implied_prob > 0 else 1.91
+        american_odds = _d2a(decimal_odds)
+
         return UnifiedSignal(
             asset_type=AssetType.BET,
             symbol=f"{symbol} vs {away}",
             side=side,
             confidence=round(confidence, 3),
             amount=0.0,
-            price=float(implied_prob),
+            price=float(decimal_odds),
             metadata={
                 "model_prob": round(model_prob, 4),
                 "implied_prob": round(implied_prob, 4),
                 "edge": round(edge, 4),
                 "min_edge": min_edge,
+                "odds": american_odds,
             },
         )
 
@@ -179,6 +189,8 @@ class PoissonModel:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
         self._home_attack: Dict[str, float] = {}
+        self._away_attack: Dict[str, float] = {}
+        self._home_defense: Dict[str, float] = {}
         self._away_defense: Dict[str, float] = {}
         self._league_avg: float = 1.4
         self._trained = False
@@ -199,9 +211,13 @@ class PoissonModel:
             away_matches = scores[scores["away_team"] == team]
 
             home_goals = home_matches["home_score"].mean() if not home_matches.empty else self._league_avg
+            away_goals = away_matches["away_score"].mean() if not away_matches.empty else self._league_avg
+            home_conceded = home_matches["away_score"].mean() if not home_matches.empty else self._league_avg
             away_conceded = away_matches["home_score"].mean() if not away_matches.empty else self._league_avg
 
             self._home_attack[team] = home_goals / self._league_avg if self._league_avg > 0 else 1.0
+            self._away_attack[team] = away_goals / self._league_avg if self._league_avg > 0 else 1.0
+            self._home_defense[team] = home_conceded / self._league_avg if self._league_avg > 0 else 1.0
             self._away_defense[team] = away_conceded / self._league_avg if self._league_avg > 0 else 1.0
 
         self._trained = True
@@ -223,20 +239,20 @@ class PoissonModel:
         """
         h_attack = self._home_attack.get(home_team, 1.0)
         a_defense = self._away_defense.get(away_team, 1.0)
-        a_attack = self._home_attack.get(away_team, 1.0)
-        h_defense = self._away_defense.get(home_team, 1.0)
+        a_attack = self._away_attack.get(away_team, 1.0)
+        h_defense = self._home_defense.get(home_team, 1.0)
 
         home_exp = self._league_avg * h_attack * a_defense
         away_exp = self._league_avg * a_attack * h_defense
 
-        max_goals = 10
+        max_goals = max(10, int(max(home_exp, away_exp) + 3 * np.sqrt(max(home_exp, away_exp))))
         from scipy.stats import poisson
         home_p = [poisson.pmf(i, home_exp) for i in range(max_goals + 1)]
         away_p = [poisson.pmf(i, away_exp) for i in range(max_goals + 1)]
 
         home_win = sum(hp * sum(ap for j, ap in enumerate(away_p) if i > j) for i, hp in enumerate(home_p))
-        draw = sum(hp * away_p[i] for i, hp in enumerate(home_p) if i <= max_goals)
-        away_win = 1.0 - home_win - draw
+        draw = sum(hp * away_p[i] for i, hp in enumerate(home_p))
+        away_win = float(np.clip(1.0 - home_win - draw, 0.0, 1.0))
 
         return home_win, draw, away_win, home_exp
 
@@ -263,16 +279,18 @@ class KellyStakingModel:
         implied_prob: float,
         odds_american: float = -110,
         kelly_fraction: Optional[float] = None,
+        side: str = "BACK",
     ) -> float:
         """Compute optimal stake using fractional Kelly.
 
         Args:
             bankroll: Current total bankroll.
-            model_prob: Model-estimated true probability (0-1).
+            model_prob: Model-estimated true probability of home win (0-1).
             implied_prob: Market-implied probability (0-1).
             odds_american: American odds offered.
             kelly_fraction: Override the configured Kelly fraction
                 (None uses the instance default).
+            side: ``"BACK"`` or ``"LAY"``.
 
         Returns:
             Recommended stake in USD.
@@ -286,7 +304,17 @@ class KellyStakingModel:
         if not np.isfinite(model_prob):
             return 0.0
 
-        p = np.clip(model_prob, 0.0, 1.0)
+        if side == "LAY":
+            # p = P(lay wins) = 1 - P(home wins)
+            p = np.clip(1.0 - model_prob, 0.0, 1.0)
+            # Layer profits 1 unit per (odds_decimal - 1) risked
+            lay_ratio = decimal_odds - 1.0
+            if lay_ratio <= 0:
+                return 0.0
+            b = 1.0 / lay_ratio
+        else:
+            p = np.clip(model_prob, 0.0, 1.0)
+
         q = 1.0 - p
 
         f_star = (b * p - q) / b
@@ -312,7 +340,7 @@ class KellyStakingModel:
             Tuple of (adjusted_stake, rejection_reason_or_None).
         """
         if suggested_stake <= 0:
-            return 0.0, "Kelly fraction <= 0"
+            return 0.0, "Non-positive stake"
 
         if bankroll <= 0:
             return 0.0, "Bankroll exhausted"

@@ -90,6 +90,8 @@ class FeatureSelector:
         dropped = set(X.columns) - set(X_clean.columns)
         if dropped:
             logger.warning("Dropped all-NaN columns before fitting: %s", dropped)
+        if X_clean.empty or X_clean.shape[1] == 0:
+            raise ValueError("All columns were dropped during NaN cleanup — no features remaining")
 
         # Forward-fill remaining NaN (time-series safe: no look-ahead).
         # Do NOT use bfill() — that leaks future values into past rows.
@@ -101,6 +103,7 @@ class FeatureSelector:
             raise ValueError("Target variable must have at least 2 classes")
 
         objective = "binary:logistic" if n_classes == 2 else "multi:softprob"
+        eval_metric = "logloss" if n_classes == 2 else "mlogloss"
 
         self._model = XGBClassifier(
             n_estimators=200,
@@ -109,8 +112,7 @@ class FeatureSelector:
             subsample=0.8,
             colsample_bytree=0.8,
             objective=objective,
-            eval_metric="logloss",
-            use_label_encoder=False,
+            eval_metric=eval_metric,
             random_state=42,
             verbosity=0,
         )
@@ -163,6 +165,10 @@ class FeatureSelector:
         if missing:
             logger.warning(
                 "Selected features missing from input: %s", missing
+            )
+        if not available:
+            logger.warning(
+                "No selected features are present in the input DataFrame — returning empty DataFrame"
             )
         return X[available]
 
@@ -218,6 +224,10 @@ class FeatureSelector:
         if self._importance is None:
             raise RuntimeError("FeatureSelector has not been fitted yet")
 
+        if top_n <= 0:
+            logger.warning("plot_feature_importance called with top_n=%d — nothing to plot", top_n)
+            return ""
+
         # Lazy import so matplotlib is only required when plotting
         import matplotlib
         matplotlib.use("Agg")
@@ -264,9 +274,15 @@ class FeatureSelector:
 
         mask = self._importance["importance"] >= threshold
         selected = self._importance.loc[mask, "feature"].tolist()
-        logger.info(
-            "%d features above threshold %.4f", len(selected), threshold
-        )
+        if len(selected) == 0:
+            logger.warning(
+                "No features meet importance threshold %.4f — consider lowering the threshold",
+                threshold,
+            )
+        else:
+            logger.info(
+                "%d features above threshold %.4f", len(selected), threshold
+            )
         return selected
 
     def select_top_k(self, k: Optional[int] = None) -> List[str]:
@@ -289,5 +305,12 @@ class FeatureSelector:
             k = self._top_k
 
         selected = self._importance.head(k)["feature"].tolist()
-        logger.info("Top %d features selected", len(selected))
+        actual = len(selected)
+        if k is not None and actual < k:
+            logger.info(
+                "Requested top %d features, but only %d available — returning all",
+                k, actual,
+            )
+        else:
+            logger.info("Top %d features selected", actual)
         return selected

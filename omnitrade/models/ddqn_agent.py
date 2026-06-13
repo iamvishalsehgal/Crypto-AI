@@ -352,6 +352,7 @@ class DDQNAgent:
             # -- Validation and early stopping --------------------------------
             if (
                 val_env is not None
+                and checkpoint_freq > 0
                 and episode % checkpoint_freq == 0
             ):
                 val_reward = self._evaluate(val_env, n_episodes=3)

@@ -532,8 +532,8 @@ class TradingBot:
                 use_llm=bool(os.environ.get("OPENROUTER_API_KEY"))
             )
             logger.info("Post-trade auditor initialised (LLM=%s)", post_trade_auditor._use_llm)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Post-trade auditor unavailable: %s", exc)
 
         # ExecutionAgent
         exec_agent = ExecutionAgent(
@@ -999,17 +999,18 @@ class TradingBot:
                     try:
                         row_df = numeric_features.iloc[[i]]
                         row_df = row_df.replace([np.inf, -np.inf], np.nan)
-                        row_df = row_df.dropna(axis=1)
-                        if row_df.empty or len(row_df.columns) < n_expected:
+                        clean = row_df.fillna(0)
+                        if clean.empty or clean.shape[1] < n_expected:
                             signals[i] = None
                             continue
-                        pred = self.ensemble.vote({"features": row_df})
+                        pred = self.ensemble.vote({"features": clean})
                     except Exception:
                         pred = {}
                     side = pred.get("signal", "HOLD")
                     conf = pred.get("confidence", 0)
                     if side in ("BUY", "SELL") and conf >= 0.5:
-                        signals[i] = {"side": side.lower(), "amount": 500.0}
+                        # amount in base currency (coins/shares) — engine expects base, not quote
+                        signals[i] = {"side": side.lower(), "amount": 500.0 / price}
                     else:
                         signals[i] = None
 

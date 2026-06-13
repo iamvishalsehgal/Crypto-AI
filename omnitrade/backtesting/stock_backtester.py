@@ -59,6 +59,22 @@ class StockBacktester:
     # Public API
     # ------------------------------------------------------------------
 
+    def set_max_alphas(self, n: int) -> None:
+        """Set max alpha factors for the feature pipeline (0 = disable)."""
+        n = max(0, min(n, 500))
+        self._feature_pipeline.alpha_zoo._max_alphas = n
+
+    @staticmethod
+    def _days_to_period(days: int) -> str:
+        """Map approximate days to a valid yfinance period string."""
+        mapping = [(1, "1d"), (5, "5d"), (30, "1mo"), (90, "3mo"),
+                   (180, "6mo"), (365, "1y"), (730, "2y"),
+                   (1825, "5y"), (3650, "10y")]
+        for limit, period in mapping:
+            if days <= limit:
+                return period
+        return "max"
+
     def run(
         self,
         ticker: str,
@@ -79,7 +95,7 @@ class StockBacktester:
         """
         logger.info("Starting stock backtest for %s (%d days, %s)", ticker, days, interval)
 
-        ohlcv = self._collector.fetch_ohlcv(ticker, interval=interval, period=f"{days}d")
+        ohlcv = self._collector.fetch_ohlcv(ticker, interval=interval, period=self._days_to_period(days))
         if ohlcv.empty or len(ohlcv) < 50:
             logger.warning("Insufficient data for %s (%d rows)", ticker, len(ohlcv))
             return self._engine._empty_result()
@@ -127,7 +143,7 @@ class StockBacktester:
         Returns:
             Dict with aggregate metrics across all windows.
         """
-        ohlcv = self._collector.fetch_ohlcv(ticker, interval=interval, period=f"{days}d")
+        ohlcv = self._collector.fetch_ohlcv(ticker, interval=interval, period=self._days_to_period(days))
         if ohlcv.empty or len(ohlcv) < train_window + test_window:
             return {"status": "insufficient_data", "ticker": ticker}
 
@@ -137,7 +153,6 @@ class StockBacktester:
             features = ohlcv
         features = features.dropna()
 
-        total_steps = len(features) - train_window
         window_results: List[Dict] = []
         start = 0
 
@@ -244,16 +259,20 @@ class StockBacktester:
         for i in range(len(features)):
             row = features.iloc[i]
             price = float(row.get("close", 0))
-            if price <= 0:
+            if pd.isna(price) or price <= 0:
                 signals[i] = None
                 continue
+
+            # amount_usd = dollar amount to allocate per trade.
+            # Convert to base currency (shares) — engine expects base currency.
+            amount_usd = self._initial_balance * 0.1
 
             if not trained:
                 rsi = float(row.get("rsi_14", 50))
                 if rsi < 30:
-                    signals[i] = {"side": "buy", "amount": self._initial_balance * 0.1}
+                    signals[i] = {"side": "buy", "amount": amount_usd / price}
                 elif rsi > 70:
-                    signals[i] = {"side": "sell", "amount": self._initial_balance * 0.1}
+                    signals[i] = {"side": "sell", "amount": amount_usd / price}
                 else:
                     signals[i] = None
                 continue
@@ -267,6 +286,8 @@ class StockBacktester:
                     continue
                 pred = self._model_factory.predict(clean)
             except Exception:
+                if i == 0:  # log once to avoid noise, but surface the error
+                    logger.warning("Model prediction failed at index %d; suppressing further", i)
                 signals[i] = None
                 continue
 
@@ -276,7 +297,7 @@ class StockBacktester:
             if signal_name in ("BUY", "SELL") and confidence >= 0.5:
                 signals[i] = {
                     "side": signal_name.lower(),
-                    "amount": self._initial_balance * 0.1,
+                    "amount": amount_usd / price,
                 }
             else:
                 signals[i] = None

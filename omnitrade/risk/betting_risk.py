@@ -96,15 +96,21 @@ class BettingRiskManager:
         bankroll: float,
         model_prob: float,
         odds_decimal: float,
+        side: str = "BACK",
     ) -> float:
         """Full Kelly criterion stake.
 
         f* = (bp - q) / b
 
+        For LAY bets: model_prob is P(home win), so p = 1 - model_prob
+        (the probability the LAY bet wins). Effective odds for the layer
+        are 1/(odds_decimal - 1) + 1, i.e. the layer's "b" is 1/(odds_decimal - 1).
+
         Args:
             bankroll: Current bankroll.
-            model_prob: Model-estimated probability (0-1).
+            model_prob: Model-estimated probability (0-1) of home win.
             odds_decimal: Decimal odds.
+            side: ``"BACK"`` or ``"LAY"``.
 
         Returns:
             Full Kelly stake in USD.
@@ -112,11 +118,21 @@ class BettingRiskManager:
         if not np.isfinite(model_prob):
             return 0.0
 
-        b = odds_decimal - 1.0
-        if b <= 0:
-            return 0.0
+        if side == "LAY":
+            # LAY: p = P(lay wins) = 1 - P(home wins)
+            p = np.clip(1.0 - model_prob, 0.0, 1.0)
+            # Layer profits 1 unit for every (odds_decimal - 1) risked.
+            # Effective b = 1 / (odds_decimal - 1)
+            lay_liability_ratio = odds_decimal - 1.0
+            if lay_liability_ratio <= 0:
+                return 0.0
+            b = 1.0 / lay_liability_ratio
+        else:
+            b = odds_decimal - 1.0
+            if b <= 0:
+                return 0.0
+            p = np.clip(model_prob, 0.0, 1.0)
 
-        p = model_prob
         q = 1.0 - p
         f_star = (b * p - q) / b
 
@@ -143,16 +159,18 @@ class BettingRiskManager:
         odds_american: float,
         bankroll: float,
         sport_key: str = "",
+        side: str = "BACK",
     ) -> BetValidation:
         """Validate a proposed bet against all risk rules.
 
         Args:
             symbol: Match identifier.
-            model_prob: Model probability (0-1).
+            model_prob: Model probability (0-1) of home win.
             implied_prob: Market-implied probability (0-1).
             odds_american: American odds.
             bankroll: Current bankroll.
             sport_key: Sport identifier for concentration checks.
+            side: ``"BACK"`` or ``"LAY"``.
 
         Returns:
             BetValidation with decision and reasoning.
@@ -175,7 +193,7 @@ class BettingRiskManager:
                 reason=f"Invalid implied_prob: {implied_prob}", risk_score=1.0,
             )
 
-        if bankroll <= 0:
+        if bankroll <= 0 or not np.isfinite(bankroll):
             self._halt("Bankroll exhausted", bankroll)
             return BetValidation(
                 approved=False, adjusted_stake=0.0,
@@ -204,7 +222,14 @@ class BettingRiskManager:
                 risk_score=1.0,
             )
 
-        edge = model_prob - implied_prob
+        # Edge: side-aware.
+        # BACK: edge = model_prob - implied_prob (positive when model thinks it's more likely)
+        # LAY:  edge = implied_prob - model_prob (positive when market overestimates home win)
+        if side == "LAY":
+            edge = implied_prob - model_prob
+        else:
+            edge = model_prob - implied_prob
+
         if edge < self._betting.min_edge_pct:
             return BetValidation(
                 approved=False, adjusted_stake=0.0,
@@ -213,11 +238,10 @@ class BettingRiskManager:
             )
 
         odds_decimal = american_to_decimal(odds_american)
-        # Use fair (de-vigged) odds for Kelly: 1/implied_prob.
-        # Raw decimal odds include the bookmaker's vig, which overstates
-        # the edge and causes systematic overbetting.
-        fair_odds = 1.0 / max(implied_prob, 1e-10) if implied_prob > 0 else odds_decimal
-        full_kelly = self.kelly_stake(bankroll, model_prob, fair_odds)
+        # Use ACTUAL offered odds in Kelly, not de-vigged fair odds.
+        # Fair odds inflate the b parameter and cause systematic overbetting.
+        # The Kelly criterion maximizes expected log-wealth given the actual payoff.
+        full_kelly = self.kelly_stake(bankroll, model_prob, odds_decimal, side=side)
         stake = self.adjusted_stake(full_kelly, bankroll)
 
         if stake <= 0:
@@ -228,9 +252,11 @@ class BettingRiskManager:
 
         # Always track exposure — empty sport_key → "unknown" bucket so it
         # can't bypass the 40% concentration cap.
+        # For LAY bets, exposure is the liability (stake * (odds - 1)), not stake.
+        exposure = stake * (odds_decimal - 1.0) if side == "LAY" else stake
         effective_key = sport_key.strip() if sport_key else "unknown"
         current_exposure = self._sport_exposure.get(effective_key, 0)
-        if current_exposure + stake > bankroll * 0.40:
+        if current_exposure + exposure > bankroll * 0.40:
             return BetValidation(
                 approved=False, adjusted_stake=0.0,
                 reason=f"Sport exposure cap reached for {effective_key}",
@@ -239,10 +265,10 @@ class BettingRiskManager:
 
         # Daily total limit (count check already done above)
         max_daily_total = bankroll * 0.20
-        if self._daily_stake_total + stake > max_daily_total:
+        if self._daily_stake_total + exposure > max_daily_total:
             return BetValidation(
                 approved=False, adjusted_stake=0.0,
-                reason=f"Daily stake total ${self._daily_stake_total + stake:.2f} > ${max_daily_total:.2f}",
+                reason=f"Daily stake total ${self._daily_stake_total + exposure:.2f} > ${max_daily_total:.2f}",
                 risk_score=0.7,
             )
 
@@ -257,11 +283,31 @@ class BettingRiskManager:
     # Post-trade logging
     # ------------------------------------------------------------------
 
-    def record_bet(self, symbol: str, stake: float, sport_key: str = "") -> None:
+    def record_bet(self, symbol: str, stake: float, sport_key: str = "", exposure: Optional[float] = None) -> None:
         self._daily_stakes_count += 1
-        self._daily_stake_total += stake
+        tracked = exposure if exposure is not None else stake
+        self._daily_stake_total += tracked
         effective_key = sport_key.strip() if sport_key else "unknown"
-        self._sport_exposure[effective_key] = self._sport_exposure.get(effective_key, 0) + stake
+        self._sport_exposure[effective_key] = self._sport_exposure.get(effective_key, 0) + tracked
+        # Store per-bet exposure so release_exposure can look it up
+        # without relying on the caller to remember LAY liability.
+        if not hasattr(self, "_bet_exposure"):
+            self._bet_exposure: Dict[str, float] = {}
+        self._bet_exposure[symbol] = tracked
+
+    def release_exposure(self, symbol: str, stake: float, sport_key: str = "", exposure: Optional[float] = None) -> None:
+        """Decrement sport exposure when a bet is settled or voided."""
+        effective_key = sport_key.strip() if sport_key else "unknown"
+        current = self._sport_exposure.get(effective_key, 0)
+        # Use stored exposure if caller didn't provide one (guards against
+        # LAY bets where liability > stake and caller forgets to pass it).
+        tracked = exposure
+        if tracked is None:
+            tracked = getattr(self, "_bet_exposure", {}).get(symbol, stake)
+        self._sport_exposure[effective_key] = max(0.0, current - tracked)
+        # Clean up stored exposure
+        if hasattr(self, "_bet_exposure") and symbol in self._bet_exposure:
+            del self._bet_exposure[symbol]
 
     def record_win(self) -> None:
         self._consecutive_losses = 0

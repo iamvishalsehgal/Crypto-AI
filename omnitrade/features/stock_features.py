@@ -12,6 +12,7 @@ import pandas as pd
 
 from omnitrade.config.settings import Settings
 from omnitrade.features.technical import TechnicalFeatures
+from omnitrade.features.alpha_zoo.features import AlphaZooFeatures
 from omnitrade.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -119,6 +120,7 @@ class StockFeaturePipeline:
         self._settings = settings
         self.technical = TechnicalFeatures(settings)
         self.fundamental = StockFundamentalFeatures(settings)
+        self.alpha_zoo = AlphaZooFeatures(settings=settings, max_alphas=30, universe="equity_us")
 
     def compute_all(
         self,
@@ -139,6 +141,15 @@ class StockFeaturePipeline:
             return pd.DataFrame()
 
         tech_features = self.technical.compute_all(ohlcv)
+
+        # Alpha zoo factors (cross-sectional quant alphas from WorldQuant 101,
+        # GTJA 191, Qlib 158, and academic research)
+        try:
+            alpha_features = self.alpha_zoo.compute_all(ohlcv)
+            if not alpha_features.empty:
+                tech_features = pd.concat([tech_features, alpha_features], axis=1)
+        except Exception:
+            logger.debug("Alpha zoo computation skipped — non-critical", exc_info=True)
 
         if fundamentals and fundamentals.get("symbol"):
             fund_df = self.fundamental.compute_all(ohlcv, fundamentals)

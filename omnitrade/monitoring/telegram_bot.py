@@ -267,14 +267,14 @@ class TelegramNotifier:
             async with self._session.post(
                 self._base_url, json=payload, timeout=aiohttp.ClientTimeout(total=10)
             ) as resp:
-                    data = await resp.json()
+                    data = await resp.json(content_type=None)
                     if data.get("ok"):
                         self._send_times.append(time.monotonic())
                         return True
                     logger.error("Telegram API error: %s", data.get("description", data))
                     return False
-        except asyncio.TimeoutError:
-            logger.error("Telegram API request timed out.")
+        except (asyncio.TimeoutError, ValueError) as exc:
+            logger.error("Telegram send failed: %s", exc)
             return False
         except aiohttp.ClientError as exc:
             logger.error("Telegram HTTP error: %s", exc)

@@ -396,9 +396,9 @@
       "learningRate": 0.01,
       "difficulty": 1
     },
-    "usageCount": 21,
+    "usageCount": 465,
     "createdAt": 1778762465169,
-    "lastUsedAt": 1778762712729
+    "lastUsedAt": 1781365105619
   },
   {
     "id": "step_1778762465169_32irys",
@@ -797,9 +797,9 @@
       "learningRate": 0.01,
       "difficulty": 1
     },
-    "usageCount": 17,
+    "usageCount": 350,
     "createdAt": 1778762465169,
-    "lastUsedAt": 1778762712729
+    "lastUsedAt": 1781365105619
   },
   {
     "id": "step_1778762465169_p2l5g",
@@ -1198,9 +1198,9 @@
       "learningRate": 0.01,
       "difficulty": 1
     },
-    "usageCount": 27,
+    "usageCount": 708,
     "createdAt": 1778762465169,
-    "lastUsedAt": 1778762712729
+    "lastUsedAt": 1781365105619
   },
   {
     "id": "step_1778762465170_usd762",
@@ -1599,9 +1599,9 @@
       "learningRate": 0.01,
       "difficulty": 1
     },
-    "usageCount": 17,
+    "usageCount": 428,
     "createdAt": 1778762465170,
-    "lastUsedAt": 1778762712729
+    "lastUsedAt": 1781365105619
   },
   {
     "id": "step_1778762465170_i4mv5f",
@@ -2000,9 +2000,9 @@
       "learningRate": 0.01,
       "difficulty": 1
     },
-    "usageCount": 23,
+    "usageCount": 620,
     "createdAt": 1778762465170,
-    "lastUsedAt": 1778762712729
+    "lastUsedAt": 1781365105619
   },
   {
     "id": "step_1778762465170_ioc15",
@@ -2401,9 +2401,9 @@
       "learningRate": 0.01,
       "difficulty": 1
     },
-    "usageCount": 11,
+    "usageCount": 401,
     "createdAt": 1778762465170,
-    "lastUsedAt": 1778762712728
+    "lastUsedAt": 1781365105619
   },
   {
     "id": "step_1778762465170_9olfd8",
@@ -2802,8 +2802,8 @@
       "learningRate": 0.01,
       "difficulty": 1
     },
-    "usageCount": 5,
+    "usageCount": 302,
     "createdAt": 1778762465170,
-    "lastUsedAt": 1778762465173
+    "lastUsedAt": 1781365105619
   }
 ]

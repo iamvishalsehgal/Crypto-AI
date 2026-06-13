@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import List, Optional
@@ -21,6 +22,8 @@ class Trade:
     pnl_pct: float = 0.0
     status: str = "open"
     model_predictions: Optional[dict] = None
+    entry_fee: float = 0.0
+    exit_fee: float = 0.0
 
 
 class PnLTracker:
@@ -41,11 +44,13 @@ class PnLTracker:
             amount=trade_result.get("filled_amount", trade_result.get("stake", 0)),
             timestamp=trade_result.get("timestamp", ""),
             model_predictions=model_predictions,
+            entry_fee=float(trade_result.get("fee", 0) or 0),
         )
         self.trades.append(t)
 
     def record_exit(
-        self, symbol: str, exit_price: float, entry_price: Optional[float] = None
+        self, symbol: str, exit_price: float, entry_price: Optional[float] = None,
+        exit_fee: float = 0.0,
     ) -> Optional[Trade]:
         # When entry_price given, match specific lot (FIFO among matching).
         # When None, match most recent open position for this symbol (LIFO)
@@ -63,11 +68,15 @@ class PnLTracker:
                 if abs(t.entry_price - entry_price) <= 1e-8:
                     t.exit_price = exit_price
                     t.exit_timestamp = datetime.now(timezone.utc).isoformat()
+                    t.exit_fee = exit_fee
                     if t.side.lower() in ("buy", "long"):
-                        t.pnl = (exit_price - t.entry_price) * t.amount
+                        gross = (exit_price - t.entry_price) * t.amount
                     else:
-                        t.pnl = (t.entry_price - exit_price) * t.amount
-                    t.pnl_pct = t.pnl / (t.entry_price * t.amount) * 100 if (t.entry_price and t.amount) else 0.0
+                        gross = (t.entry_price - exit_price) * t.amount
+                    t.pnl = gross - t.entry_fee - exit_fee
+                    denom = t.entry_price * t.amount
+                    pnl_pct_val = t.pnl / denom * 100 if (denom and abs(denom) > 1e-12) else 0.0
+                    t.pnl_pct = pnl_pct_val if math.isfinite(pnl_pct_val) else 0.0
                     t.status = "closed"
                     self.closed_trades.append(t)
                     return t
@@ -77,11 +86,15 @@ class PnLTracker:
         t = candidates[-1]
         t.exit_price = exit_price
         t.exit_timestamp = datetime.now(timezone.utc).isoformat()
+        t.exit_fee = exit_fee
         if t.side.lower() in ("buy", "long"):
-            t.pnl = (exit_price - t.entry_price) * t.amount
+            gross = (exit_price - t.entry_price) * t.amount
         else:
-            t.pnl = (t.entry_price - exit_price) * t.amount
-        t.pnl_pct = t.pnl / (t.entry_price * t.amount) * 100 if (t.entry_price and t.amount) else 0.0
+            gross = (t.entry_price - exit_price) * t.amount
+        t.pnl = gross - t.entry_fee - exit_fee
+        denom = t.entry_price * t.amount
+        pnl_pct_val = t.pnl / denom * 100 if (denom and abs(denom) > 1e-12) else 0.0
+        t.pnl_pct = pnl_pct_val if math.isfinite(pnl_pct_val) else 0.0
         t.status = "closed"
         self.closed_trades.append(t)
         return t

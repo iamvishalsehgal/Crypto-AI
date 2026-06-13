@@ -70,7 +70,6 @@ class StockExecutor:
     def _init_alpaca(self) -> None:
         try:
             from alpaca.trading.client import TradingClient
-            endpoint = "https://paper-api.alpaca.markets" if self.paper_mode else "https://api.alpaca.markets"
             self._alpaca = TradingClient(
                 api_key=self._stock.alpaca_api_key,
                 secret_key=self._stock.alpaca_api_secret,
@@ -277,6 +276,8 @@ class StockExecutor:
                 logger.error("Cannot close %s: price fetch failed", symbol)
                 return {"status": "error", "symbol": symbol, "reason": "price_fetch_failed"}
             result = self._wallet.close_position(symbol, price)
+            if result and result.get("status") == "filled":
+                self._record_day_trade(symbol, "close")
             return result or {"status": "no_position", "symbol": symbol}
 
         if self._alpaca is None:
@@ -284,8 +285,9 @@ class StockExecutor:
 
         try:
             order = self._alpaca.close_position(symbol)
-            price = float(order.filled_avg_price) if hasattr(order, 'filled_avg_price') and order.filled_avg_price else 0.0
-            qty = float(order.filled_qty) if hasattr(order, 'filled_qty') and order.filled_qty else 0.0
+            price = float(order.filled_avg_price) if hasattr(order, 'filled_avg_price') and order.filled_avg_price is not None else 0.0
+            qty = float(order.filled_qty) if hasattr(order, 'filled_qty') and order.filled_qty is not None else 0.0
+            self._record_day_trade(symbol, "close")
             return {"status": "filled", "symbol": symbol, "price": price, "filled_amount": qty}
         except Exception as exc:
             logger.error("Close position failed for %s: %s", symbol, exc)
@@ -293,13 +295,20 @@ class StockExecutor:
 
     def close_all_positions(self) -> List[Dict]:
         if self.paper_mode:
-            return self._wallet.close_all_positions(price_provider=self._stock_price)
+            results = self._wallet.close_all_positions(price_provider=self._stock_price)
+            for r in results:
+                if r.get("status") == "filled":
+                    self._record_day_trade(r.get("symbol", "?"), "close")
+            return results
 
         if self._alpaca is None:
             return []
 
         try:
             self._alpaca.close_all_positions()
+            # Alpaca close_all returns no per-symbol detail; record placeholder
+            for pos in self.get_positions():
+                self._record_day_trade(pos.get("symbol", "?"), "close")
             return [{"status": "liquidated", "reason": "close_all"}]
         except Exception as exc:
             logger.error("Close all positions failed: %s", exc)

@@ -233,7 +233,7 @@ class TradeExecutor:
         try:
             ticker = self._exchange.fetch_ticker(symbol)
             price = ticker.get("ask") if side == "buy" else ticker.get("bid")
-            if price is None or price <= 0:
+            if price is None or not np.isfinite(price) or price <= 0:
                 return self._error_result(symbol, side, f"Invalid price {price} for {symbol}")
             base_amount = amount_quote / price
 
@@ -253,7 +253,7 @@ class TradeExecutor:
         self, symbol: str, side: str, amount_quote: float, price: float
     ) -> Dict:
         """Place a limit order."""
-        if price <= 0:
+        if not np.isfinite(price) or price <= 0:
             return self._error_result(symbol, side, f"Invalid limit price {price}")
         if amount_quote <= 0:
             return self._error_result(symbol, side, f"Invalid amount {amount_quote}")
@@ -338,8 +338,8 @@ class TradeExecutor:
             positions = self._exchange.fetch_positions()
             if positions:
                 return positions
-        except (ccxt.BaseError, AttributeError):
-            pass
+        except (ccxt.BaseError, AttributeError) as exc:
+            logger.warning("fetch_positions failed, deriving from balance: %s", exc)
         # Spot exchanges don't support fetch_positions — derive from balance
         return self._derive_positions_from_balance()
 
@@ -347,7 +347,8 @@ class TradeExecutor:
         """For spot exchanges, construct positions from non-zero asset balances."""
         try:
             balance = self._exchange.fetch_balance()
-        except Exception:
+        except Exception as exc:
+            logger.warning("Failed to derive positions from balance: %s", exc)
             return []
         _META_KEYS = {"info", "free", "used", "total", "timestamp", "datetime"}
         quote = "USDT"
@@ -362,7 +363,8 @@ class TradeExecutor:
             try:
                 ticker = self._exchange.fetch_ticker(symbol)
                 price = float(ticker.get("last", 0) or 0)
-            except Exception:
+            except Exception as exc:
+                logger.warning("Ticker fetch failed for %s in balance derivation: %s", symbol, exc)
                 price = 0.0
             positions.append({
                 "symbol": symbol,

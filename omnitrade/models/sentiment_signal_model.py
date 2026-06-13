@@ -22,11 +22,17 @@ import pandas as pd
 
 from omnitrade.utils.logger import get_logger
 
-# Restricted unpickler — only sklearn/numpy modules allowed for safe model loading
+# Restricted unpickler — only safe sklearn/numpy/builtins modules allowed
+import builtins as _builtins_mod
+
+SAFE_BUILTINS: set = {"list", "dict", "float", "int", "str", "bool", "bytes", "tuple", "set", "frozenset"}
+
 class _RestrictedUnpickler(pickle.Unpickler):
     def find_class(self, module, name):
-        if module.startswith(("sklearn.", "numpy", "builtins")):
+        if module.startswith(("sklearn.", "numpy")):
             return super().find_class(module, name)
+        if module == "builtins" and name in SAFE_BUILTINS:
+            return getattr(_builtins_mod, name)
         raise pickle.UnpicklingError(f"Blocked unsafe module: {module}.{name}")
 
 logger = get_logger(__name__)
@@ -128,6 +134,12 @@ class SentimentSignalModel:
             raise ValueError(
                 f"No feature columns found. Expected: {self._feature_cols}"
             )
+        missing_cols = set(self._feature_cols) - set(available_cols)
+        if missing_cols:
+            logger.warning(
+                "SentimentSignalModel: %d requested features missing from data: %s",
+                len(missing_cols), missing_cols,
+            )
         self._feature_cols = available_cols
         logger.info("Training SentimentSignalModel on %d features", len(available_cols))
 
@@ -143,6 +155,10 @@ class SentimentSignalModel:
             logger.warning("Insufficient data for sentiment signal model (%d rows)", len(X))
             self._model = None
             return {"status": "skipped", "rows": len(X)}
+
+        # Sort chronologically by index before splitting
+        X = X.sort_index()
+        y = y.loc[X.index]  # align y to sorted X
 
         X_train, X_test, y_train, y_test = train_test_split(
             X, y, test_size=0.2, random_state=42, shuffle=False
@@ -192,11 +208,11 @@ class SentimentSignalModel:
         Compatible with EnsembleVoter.register_model().
         """
         if self._model is None:
-            return np.full(len(features), _HOLD, dtype=int)
+            return np.full(len(features), _HOLD, dtype=np.int64)
 
         available_cols = [c for c in self._feature_cols if c in features.columns]
         if not available_cols:
-            return np.full(len(features), _HOLD, dtype=int)
+            return np.full(len(features), _HOLD, dtype=np.int64)
 
         X = features[available_cols].copy()
         # Pad missing columns with zeros to match training feature count
@@ -219,6 +235,8 @@ class SentimentSignalModel:
     def predict_signal(self, features: pd.DataFrame) -> str:
         """Return string signal: BUY, HOLD, or SELL."""
         preds = self.predict(features)
+        if len(preds) == 0:
+            return "HOLD"
         return _SIGNAL_MAP.get(int(preds[-1]), "HOLD")
 
     @property
@@ -232,17 +250,14 @@ class SentimentSignalModel:
     MODEL_FILE = MODEL_DIR / "sentiment_signal_model.pkl"
 
     def _save(self) -> None:
-        try:
-            payload = {
-                "model": self._model,
-                "scaler": self._scaler,
-                "feature_cols": self._feature_cols,
-                "accuracy": self._accuracy,
-            }
-            with open(self.MODEL_FILE, "wb") as f:
-                pickle.dump(payload, f)
-        except Exception:
-            logger.exception("Failed to save SentimentSignalModel")
+        payload = {
+            "model": self._model,
+            "scaler": self._scaler,
+            "feature_cols": self._feature_cols,
+            "accuracy": self._accuracy,
+        }
+        with open(self.MODEL_FILE, "wb") as f:
+            pickle.dump(payload, f)
 
     @classmethod
     def load(cls) -> "SentimentSignalModel":

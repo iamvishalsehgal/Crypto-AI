@@ -132,6 +132,8 @@ class BacktestEngine:
 
         for i in range(len(data)):
             price = float(data["close"].iloc[i])
+            if not np.isfinite(price) or price <= 0:
+                continue
             timestamp = data.index[i]
 
             # Ask strategy for a signal
@@ -145,10 +147,7 @@ class BacktestEngine:
                 self._execute_trade(signal, price, timestamp)
 
             # Mark-to-market portfolio value
-            mtm = self._balance
-            if self._position != 0.0:
-                unrealised = self._position * (price - self._entry_price)
-                mtm += unrealised
+            mtm = self._balance + self._position * price
             equity_values.append(mtm)
             equity_index.append(timestamp)
 
@@ -265,16 +264,15 @@ class BacktestEngine:
                 try:
                     signal = strategy_func(sim_data, i)
                 except Exception:
+                    if i == 0:  # log once per Monte Carlo sim to avoid noise
+                        logger.warning("Strategy raised at index %d in Monte Carlo; suppressing further", i)
                     signal = None
 
                 if signal is not None:
                     self._execute_trade(signal, price, timestamp)
 
                 # Mark-to-market
-                mtm = self._balance
-                if self._position != 0.0:
-                    unrealised = self._position * (price - self._entry_price)
-                    mtm += unrealised
+                mtm = self._balance + self._position * price
                 equity_values.append(mtm)
 
             equity_curve = pd.Series(equity_values, index=sim_data.index, name="equity")
@@ -313,13 +311,13 @@ class BacktestEngine:
 
         result = BacktestResult(
             total_return=expected_return,
-            sharpe_ratio=float(np.nanmean(sim_sharpes)),
-            max_drawdown=float(np.nanmedian(sim_max_dds)) if sim_max_dds else 0.0,
-            win_rate=float(np.nanmean(sim_win_rates)) if sim_win_rates else 0.0,
-            total_trades=int(round(np.nanmean(sim_trade_counts))) if sim_trade_counts else 0,
-            avg_trade_return=float(np.nanmean(sim_avg_trade_returns)) if sim_avg_trade_returns else 0.0,
-            profit_factor=float(np.nanmedian(sim_profit_factors)) if sim_profit_factors else 0.0,
-            calmar_ratio=float(np.nanmedian(sim_calmars)) if sim_calmars else 0.0,
+            sharpe_ratio=float(np.nanmean(sim_sharpes)) if sim_sharpes and not np.all(np.isnan(sim_sharpes)) else 0.0,
+            max_drawdown=float(np.nanmedian(sim_max_dds)) if sim_max_dds and not np.all(np.isnan(sim_max_dds)) else 0.0,
+            win_rate=float(np.nanmean(sim_win_rates)) if sim_win_rates and not np.all(np.isnan(sim_win_rates)) else 0.0,
+            total_trades=int(round(np.nanmean(sim_trade_counts))) if sim_trade_counts and not np.all(np.isnan(sim_trade_counts)) else 0,
+            avg_trade_return=float(np.nanmean(sim_avg_trade_returns)) if sim_avg_trade_returns and not np.all(np.isnan(sim_avg_trade_returns)) else 0.0,
+            profit_factor=float(np.nanmedian(sim_profit_factors)) if sim_profit_factors and not np.all(np.isnan(sim_profit_factors)) else 0.0,
+            calmar_ratio=float(np.nanmedian(sim_calmars)) if sim_calmars and not np.all(np.isnan(sim_calmars)) else 0.0,
             monte_carlo=monte_carlo,
         )
 
@@ -485,7 +483,7 @@ class BacktestEngine:
                 amount=amount,
                 fee=fee,
                 pnl=pnl,
-                balance=self._balance + (self._position * adjusted_price if self._position > 0 else 0),
+                balance=self._balance + self._position * adjusted_price,
             )
 
         elif side == "sell":
@@ -532,7 +530,7 @@ class BacktestEngine:
                 amount=amount,
                 fee=fee,
                 pnl=pnl,
-                balance=self._balance + (self._position * adjusted_price if self._position < 0 else 0),
+                balance=self._balance + self._position * adjusted_price,
             )
 
         if trade is not None:
@@ -633,12 +631,15 @@ class BacktestEngine:
             n_periods = len(equity_curve)
             try:
                 freq = pd.infer_freq(equity_curve.index)
-                if freq and "H" in str(freq).upper():
+                freq_upper = str(freq).upper() if freq else ""
+                if "H" in freq_upper:
                     periods_per_year = 365 * 24
-                elif freq and "T" in str(freq).upper():
+                elif "T" in freq_upper or "MIN" in freq_upper:
                     periods_per_year = 365 * 24 * 60
+                elif "D" in freq_upper:
+                    periods_per_year = 365  # crypto trades daily
                 else:
-                    periods_per_year = 252  # default: trading days
+                    periods_per_year = 252
             except (TypeError, ValueError):
                 periods_per_year = 252
             annualisation_factor = periods_per_year / max(n_periods, 1)
@@ -649,7 +650,7 @@ class BacktestEngine:
         else:
             annualised_return = 0.0
 
-        calmar = abs(annualised_return / max_dd) if max_dd != 0 else 0.0
+        calmar = annualised_return / max_dd if max_dd != 0 else 0.0
 
         return {
             "total_return": total_return,
@@ -685,7 +686,10 @@ class BacktestEngine:
         float
             Annualised Sharpe ratio; 0.0 if insufficient data.
         """
-        if returns.empty or len(returns) < 2 or returns.std() == 0:
+        if returns.empty or len(returns) < 2:
+            return 0.0
+        std_val = returns.std()
+        if std_val == 0 or pd.isna(std_val):
             return 0.0
 
         excess = returns.mean() - risk_free_rate / periods_per_year
@@ -709,7 +713,9 @@ class BacktestEngine:
             return 0.0
 
         running_max = equity_curve.cummax()
-        drawdowns = (equity_curve - running_max) / running_max
+        # Avoid 0/0 when equity hits zero — replace zero running max with NaN
+        safe_max = running_max.replace(0, float("nan"))
+        drawdowns = (equity_curve - running_max) / safe_max
         return float(abs(drawdowns.min()))
 
     @staticmethod
@@ -731,7 +737,7 @@ class BacktestEngine:
         gross_loss = abs(sum(t.pnl for t in trades if t.pnl < 0))
 
         if gross_loss == 0:
-            return 1e10 if gross_profit > 0 else 0.0
+            return float("inf") if gross_profit > 0 else 0.0
         return gross_profit / gross_loss
 
     # ------------------------------------------------------------------ #

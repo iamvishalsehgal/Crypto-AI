@@ -37,7 +37,9 @@ class CircuitBreaker:
         return False
 
     def record_failure(self) -> None:
-        if self._tripped_at is not None:
+        # Auto-reset if cooldown has elapsed (failures were never cleared)
+        self.check_and_reset()
+        if self.is_open:
             return  # already tripped — cooldown active, don't extend
         self._failures += 1
         if self._failures >= self.threshold:
@@ -49,6 +51,7 @@ class CircuitBreaker:
 
     def record_success(self) -> None:
         self._failures = 0
+        self._tripped_at = None
 
     def reset(self) -> None:
         self._failures = 0

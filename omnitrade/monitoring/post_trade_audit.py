@@ -161,8 +161,8 @@ class PostTradeAuditor:
             if not api_key:
                 return None
 
-            import urllib.request
-            payload = json.dumps({
+            import requests
+            payload = {
                 "model": "anthropic/claude-haiku-4.5",
                 "messages": [
                     {
@@ -178,18 +178,15 @@ class PostTradeAuditor:
                 ],
                 "max_tokens": 150,
                 "temperature": 0.3,
-            }).encode()
+            }
 
-            req = urllib.request.Request(
+            resp = requests.post(
                 "https://openrouter.ai/api/v1/chat/completions",
-                data=payload,
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
-                },
+                json=payload,
+                headers={"Authorization": f"Bearer {api_key}"},
+                timeout=15,
             )
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                result = json.loads(resp.read().decode())
+            result = resp.json()
             return (
                 result.get("choices", [{}])[0]
                 .get("message", {})
@@ -197,7 +194,7 @@ class PostTradeAuditor:
                 .strip()
             )
         except Exception:
-            logger.debug("LLM audit enhancement unavailable")
+            logger.warning("LLM audit enhancement unavailable")
             return None
 
     # ------------------------------------------------------------------

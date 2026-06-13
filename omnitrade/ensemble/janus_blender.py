@@ -54,6 +54,7 @@ class JanusBlender:
     MAX_WEIGHT = 0.8
     ROLLING_WINDOW = 30
     REGIME_THRESHOLD = 0.15
+    HOLD_THRESHOLD = 0.005  # 0.5% — tight enough to matter, loose enough for hourly bars
 
     def __init__(
         self,
@@ -121,7 +122,7 @@ class JanusBlender:
         elif predicted_signal == _SELL:
             is_hit = actual_return < 0
         else:
-            is_hit = abs(actual_return) < 0.001  # HOLD correct if flat
+            is_hit = abs(actual_return) < JanusBlender.HOLD_THRESHOLD
 
         # Conviction-weighted return
         if predicted_signal == _BUY:

@@ -18,9 +18,12 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
+
+import numpy as np
 
 from omnitrade.utils.logger import get_logger
 
@@ -117,7 +120,7 @@ class ModelMetadata:
             return True
 
         asset = asset_type or entry.get("asset_type", "crypto")
-        threshold_days = override_days or _STALENESS_DAYS.get(asset, 7)
+        threshold_days = _STALENESS_DAYS.get(asset, 7) if override_days is None else override_days
 
         last_trained_str = entry.get("last_trained")
         if not last_trained_str:
@@ -134,7 +137,7 @@ class ModelMetadata:
             last_trained = last_trained.replace(tzinfo=timezone.utc)
 
         age_days = (now - last_trained).total_seconds() / 86400
-        stale = age_days > threshold_days
+        stale = age_days > threshold_days or age_days < 0
 
         if stale:
             logger.info(
@@ -210,24 +213,30 @@ class ModelMetadata:
             self._data = {}
 
     def _save(self) -> None:
-        """Persist metadata to JSON file."""
+        """Persist metadata to JSON file (atomic write via temp + rename)."""
         self._path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(dir=self._path.parent, suffix=".tmp")
         try:
-            with open(self._path, "w") as f:
+            with os.fdopen(fd, "w") as f:
                 json.dump(self._data, f, indent=2, default=str)
+            os.replace(tmp_path, str(self._path))
         except OSError as exc:
+            os.unlink(tmp_path)
             logger.error("Failed to save model metadata: %s", exc)
+            raise
 
 
 def _sanitize_metrics(metrics: Dict[str, Any]) -> Dict[str, Any]:
     """Keep only JSON-serializable scalar values from metrics."""
     clean: Dict[str, Any] = {}
     for k, v in metrics.items():
-        if isinstance(v, (int, float, str, bool)):
+        if v is None:
+            clean[k] = None
+        elif isinstance(v, (int, float, str, bool)):
             clean[k] = v
         elif isinstance(v, (list, tuple)):
             clean[k] = [float(x) if isinstance(x, (int, float)) else str(x) for x in v]
-        elif hasattr(v, "item"):  # numpy scalars
+        elif isinstance(v, np.generic):  # numpy scalars (safe single-value check)
             clean[k] = float(v.item())
         else:
             clean[k] = str(v)

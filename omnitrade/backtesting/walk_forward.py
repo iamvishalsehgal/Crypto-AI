@@ -121,6 +121,7 @@ class WalkForwardValidator:
         # Ensure datetime index
         if "timestamp" in data.columns and not isinstance(data.index, pd.DatetimeIndex):
             data = data.set_index("timestamp")
+        data = data.sort_index()
 
         windows = self._create_windows(data, self._n_windows, train_ratio, embargo_periods)
         results: List[WindowResult] = []
@@ -151,8 +152,8 @@ class WalkForwardValidator:
             try:
                 metrics = model_trainer_func(train_data, test_data)
             except Exception:
-                logger.exception("model_trainer_func failed on window %d", wid)
-                metrics = {}
+                logger.exception("model_trainer_func failed on window %d — skipping", wid)
+                continue  # skip failed windows instead of diluting aggregate stats
 
             wr = WindowResult(
                 window_id=wid,
@@ -252,7 +253,7 @@ class WalkForwardValidator:
         if not results:
             return False
         n_profitable = sum(1 for wr in results if wr.out_sample_return > 0)
-        return n_profitable >= len(results) / 2
+        return n_profitable > len(results) / 2
 
     def plot_walk_forward(
         self,

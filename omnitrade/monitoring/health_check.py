@@ -189,6 +189,9 @@ class HealthChecker:
         now = datetime.now(timezone.utc)
         result: Dict[str, Dict[str, Any]] = {}
         for source, last_ts in last_update_times.items():
+            if not isinstance(last_ts, datetime):
+                result[source] = {"is_stale": True, "seconds_since_update": float("inf")}
+                continue
             if last_ts.tzinfo is None:
                 last_ts = last_ts.replace(tzinfo=timezone.utc)
             delta = (now - last_ts).total_seconds()

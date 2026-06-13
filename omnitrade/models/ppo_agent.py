@@ -32,7 +32,12 @@ try:
     _SB3_AVAILABLE = True
 except ImportError:
     _SB3_AVAILABLE = False
-    # gymnasium and stable_baselines3 are optional; only needed for RL agents
+
+try:
+    import sb3_contrib  # noqa: F401 — provides MlpLstmPolicy for RecurrentPPOAgent
+    _SB3_CONTRIB_AVAILABLE = True
+except ImportError:
+    _SB3_CONTRIB_AVAILABLE = False
 
 from omnitrade.config.settings import Settings
 from omnitrade.utils.logger import get_logger
@@ -182,7 +187,8 @@ class PPOAgent:
             if hasattr(self._env, "obs_rms") and self._env.obs_rms is not None:
                 import copy as _copy
                 eval_vec.obs_rms = _copy.deepcopy(self._env.obs_rms)
-                eval_vec.ret_rms = _copy.deepcopy(self._env.ret_rms)
+                if self._env.ret_rms is not None:
+                    eval_vec.ret_rms = _copy.deepcopy(self._env.ret_rms)
 
             best_model_path = str(self._model_dir / "best_model")
             eval_callback = EvalCallback(
@@ -322,6 +328,11 @@ class RecurrentPPOAgent:
                 "stable-baselines3 is required for RecurrentPPOAgent. "
                 "Install with: pip install stable-baselines3"
             )
+        if not _SB3_CONTRIB_AVAILABLE:
+            raise ImportError(
+                "sb3_contrib is required for RecurrentPPOAgent (MlpLstmPolicy). "
+                "Install with: pip install sb3_contrib"
+            )
         self._settings = settings
         self._model_cfg = settings.model
 
@@ -381,7 +392,9 @@ class RecurrentPPOAgent:
 
         self._model_dir = Path(model_dir)
         self._model_dir.mkdir(parents=True, exist_ok=True)
+        self._tensorboard_log = tensorboard_log
         self._trained = False
+        self._lstm_state = None
 
         logger.info(
             "RecurrentPPOAgent initialised: lstm_hidden=%d, lstm_layers=%d, "
@@ -411,12 +424,17 @@ class RecurrentPPOAgent:
                 clip_reward=10.0,
                 training=False,
             )
+            if hasattr(self._env, "obs_rms") and self._env.obs_rms is not None:
+                import copy as _copy
+                eval_vec.obs_rms = _copy.deepcopy(self._env.obs_rms)
+                if self._env.ret_rms is not None:
+                    eval_vec.ret_rms = _copy.deepcopy(self._env.ret_rms)
 
             best_path = str(self._model_dir / "best_model")
             eval_callback = EvalCallback(
                 eval_vec,
                 best_model_save_path=best_path,
-                log_path="./logs/recurrent_ppo_tensorboard",
+                log_path=self._tensorboard_log,
                 eval_freq=eval_freq,
                 n_eval_episodes=5,
                 deterministic=True,
@@ -440,6 +458,7 @@ class RecurrentPPOAgent:
 
         final_path = self._model_dir / "recurrent_ppo_final"
         self.model.save(str(final_path))
+        self._env.save(str(self._model_dir / "vec_normalize.pkl"))
         logger.info("RecurrentPPO training complete. Saved to %s", final_path)
         return {"status": "trained", "timesteps": timesteps}
 
@@ -447,8 +466,11 @@ class RecurrentPPOAgent:
         self, obs: np.ndarray, deterministic: bool = True
     ) -> int:
         if not self._trained:
+            logger.warning("RecurrentPPOAgent not trained — returning HOLD")
             return 1
-        action, _states = self.model.predict(obs, deterministic=deterministic)
+        action, self._lstm_state = self.model.predict(
+            obs, state=self._lstm_state, deterministic=deterministic
+        )
         return int(action)
 
     def save_model(self, path: str | Path) -> None:
@@ -466,6 +488,11 @@ class RecurrentPPOAgent:
     @property
     def is_trained(self) -> bool:
         return self._trained
+
+    @property
+    def vec_normalize(self):
+        """Return VecNormalize wrapper for saving/loading stats."""
+        return self._env
 
 
 def create_ppo_train_val_envs(
@@ -495,6 +522,10 @@ def create_ppo_train_val_envs(
         env_kwargs = {}
 
     n = len(df)
+    if train_frac + val_frac > 1.0:
+        raise ValueError(
+            f"train_frac ({train_frac}) + val_frac ({val_frac}) must be <= 1.0"
+        )
     train_end = int(n * train_frac)
     val_end = int(n * (train_frac + val_frac))
 

@@ -60,7 +60,7 @@ class DataCollectorAgent:
         self._settings = settings or _default_settings
 
         self._crypto_symbols: List[str] = list(
-            self._settings.exchange.supported_symbols
+            self._settings.exchange.supported_symbols or []
         )
         self._stock_tickers: List[str] = (
             list(self._settings.stock.supported_tickers) if self._stock else []
@@ -101,8 +101,12 @@ class DataCollectorAgent:
             await asyncio.gather(*tasks)
         except asyncio.CancelledError:
             logger.info("DataCollectorAgent shutting down")
+        except Exception:
+            logger.exception("DataCollectorAgent task failed, cancelling remaining")
+        finally:
             for t in tasks:
-                t.cancel()
+                if not t.done():
+                    t.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
 
     # ------------------------------------------------------------------
@@ -130,8 +134,8 @@ class DataCollectorAgent:
         # Seed buffer with REST history so indicators have enough lookback
         if symbol not in self._candle_buffers:
             try:
-                rest_df = self._market.fetch_ohlcv(
-                    symbol, timeframe="1m", limit=_OHLCV_LOOKBACK
+                rest_df = await asyncio.to_thread(
+                    self._market.fetch_ohlcv, symbol, timeframe="1m", limit=_OHLCV_LOOKBACK
                 )
                 if not rest_df.empty:
                     self._candle_buffers[symbol] = rest_df
@@ -167,9 +171,9 @@ class DataCollectorAgent:
                 # Timestamp column may be pandas Timestamp, datetime, or unix ms int.
                 ts_val = merged["timestamp"].iloc[-1] if "timestamp" in merged.columns else 0
                 try:
-                    latest_ts = int(ts_val)
-                except (TypeError, ValueError):
                     latest_ts = int(pd.Timestamp(ts_val).timestamp() * 1000)
+                except (TypeError, ValueError, OSError):
+                    latest_ts = 0
                 last_ts = self._last_timestamps.get(symbol, 0)
                 last_pub = self._last_published.get(symbol, 0)
                 is_new_candle = latest_ts != last_ts
@@ -184,7 +188,7 @@ class DataCollectorAgent:
                 await self._bus.publish_market_data(
                     MarketDataEvent(
                         symbol=symbol,
-                        asset_type="crypto",
+                        asset_type=AssetType.CRYPTO.value,
                         ohlcv=merged.copy(),
                     )
                 )
@@ -200,8 +204,8 @@ class DataCollectorAgent:
         logger.info("Starting REST poll for %s every %ds", symbol, _REST_INTERVAL)
         while True:
             try:
-                ohlcv = self._market.fetch_ohlcv(
-                    symbol, timeframe="1m", limit=_OHLCV_LOOKBACK
+                ohlcv = await asyncio.to_thread(
+                    self._market.fetch_ohlcv, symbol, timeframe="1m", limit=_OHLCV_LOOKBACK
                 )
                 if ohlcv is None or ohlcv.empty:
                     await asyncio.sleep(_REST_INTERVAL)
@@ -213,7 +217,7 @@ class DataCollectorAgent:
                 await self._bus.publish_market_data(
                     MarketDataEvent(
                         symbol=symbol,
-                        asset_type="crypto",
+                        asset_type=AssetType.CRYPTO.value,
                         ohlcv=ohlcv,
                         order_book=order_book,
                     )
@@ -235,20 +239,24 @@ class DataCollectorAgent:
         logger.info("Starting stock poll for %s every %ds", ticker, _STOCK_INTERVAL)
         while True:
             try:
-                ohlcv = self._stock.fetch_ohlcv(ticker, interval="1h")
+                ohlcv = await asyncio.to_thread(
+                    self._stock.fetch_ohlcv, ticker, interval="1h"
+                )
                 if ohlcv is None or ohlcv.empty:
                     await asyncio.sleep(_STOCK_INTERVAL)
                     continue
 
-                fundamentals = self._stock.fetch_fundamentals(ticker)
+                fundamentals = await asyncio.to_thread(
+                    self._stock.fetch_fundamentals, ticker
+                )
 
                 # Throttle: skip if same timestamp or too soon since last publish
                 now = asyncio.get_event_loop().time()
                 ts_val = ohlcv["timestamp"].iloc[-1] if "timestamp" in ohlcv.columns else 0
                 try:
-                    latest_ts = int(ts_val)
-                except (TypeError, ValueError):
                     latest_ts = int(pd.Timestamp(ts_val).timestamp() * 1000)
+                except (TypeError, ValueError, OSError):
+                    latest_ts = 0
                 last_ts = self._last_timestamps.get(ticker, 0)
                 last_pub = self._last_published.get(ticker, 0)
                 is_new_candle = latest_ts != last_ts
@@ -262,7 +270,7 @@ class DataCollectorAgent:
                 await self._bus.publish_market_data(
                     MarketDataEvent(
                         symbol=ticker,
-                        asset_type="stock",
+                        asset_type=AssetType.STOCK.value,
                         ohlcv=ohlcv,
                         ticker={"fundamentals": fundamentals},
                     )
@@ -285,12 +293,14 @@ class DataCollectorAgent:
         while True:
             try:
                 for sport in self._settings.betting.supported_sports:
-                    odds_df = self._betting.fetch_odds(sport)
+                    odds_df = await asyncio.to_thread(
+                        self._betting.fetch_odds, sport
+                    )
                     if odds_df is not None and not odds_df.empty:
                         await self._bus.publish_market_data(
                             MarketDataEvent(
                                 symbol=f"bet:{sport}",
-                                asset_type="bet",
+                                asset_type=AssetType.BET.value,
                                 ohlcv=pd.DataFrame(),
                                 ticker={"sport": sport, "odds": odds_df},
                             )

@@ -148,9 +148,24 @@ class BettingBacktester:
         # Train the model on in-sample data
         n_train = len(train_features)
         if n_train >= 20:
-            if "home_score" in historical.columns and not historical.empty and len(historical) >= n_train:
-                hist_aligned = historical.iloc[:n_train]
-                outcomes = (hist_aligned.get("home_score", 0) > hist_aligned.get("away_score", 0)).astype(int)
+            # Derive outcomes from train_features, not historical.iloc[:n_train].
+            # train_features is sorted by commence_time after the join+sort in
+            # compute_all(); historical.iloc[:n_train] has no alignment guarantee.
+            if "home_score" in train_features.columns and "away_score" in train_features.columns:
+                hs = train_features["home_score"]
+                aw = train_features["away_score"]
+                outcomes = (hs > aw).astype(int)
+            elif "home_score" in historical.columns and "away_score" in historical.columns and not historical.empty:
+                # Fallback: align via index intersection
+                aligned = historical.loc[historical.index.intersection(train_features.index)]
+                if len(aligned) >= 20:
+                    hs = aligned["home_score"]
+                    aw = aligned["away_score"]
+                    # Reindex outcomes to match train_features
+                    outcomes = (hs > aw).astype(int).reindex(train_features.index, fill_value=0)
+                else:
+                    logger.warning("Cannot align training labels — skipping betting model training")
+                    return BettingBacktestResult(initial_bankroll=self._initial_bankroll, final_bankroll=self._initial_bankroll)
             else:
                 logger.warning(
                     "No historical scores available — skipping betting model training "
@@ -192,7 +207,15 @@ class BettingBacktester:
             return {}
 
         split_idx = int(len(features) * 0.5)
+        train_features = features.iloc[:split_idx]
         test_features = features.iloc[split_idx:]
+
+        # Train model on in-sample data before running predictions
+        if len(train_features) >= 20 and "home_score" in train_features.columns and "away_score" in train_features.columns:
+            outcomes = (train_features["home_score"] > train_features["away_score"]).astype(int)
+            self._model.train(train_features, outcomes)
+        else:
+            logger.warning("Cannot train model for kelly comparison — no score columns in features")
 
         strategies = {
             "kelly_full": 1.0,
@@ -255,6 +278,7 @@ class BettingBacktester:
             stake = self._kelly_model.compute_stake(
                 bankroll, model_prob, implied_prob, odds,
                 kelly_fraction=kelly_fraction,
+                side=signal.side,
             )
             if stake <= 0:
                 continue
@@ -317,7 +341,7 @@ class BettingBacktester:
                 logger.warning("Bankroll exhausted at bet %d", i)
                 break
 
-        return self._build_result(bets, bankroll, initial, peak, bankroll_history)
+        return self._build_result(bets, bankroll, initial, bankroll_history)
 
     def _simulate_flat(
         self,
@@ -407,7 +431,7 @@ class BettingBacktester:
             if bankroll <= 0:
                 break
 
-        return self._build_result(bets, bankroll, initial, peak, bankroll_history)
+        return self._build_result(bets, bankroll, initial, bankroll_history)
 
     # ------------------------------------------------------------------
     # Outcome & CLV
@@ -429,18 +453,23 @@ class BettingBacktester:
                 hs = float(home_score)
                 aes = float(away_score)
                 if np.isnan(hs) or np.isnan(aes):
-                    return "loss"
+                    return "void"
                 if hs > aes:
                     return "win"
-                return "loss"
+                if hs < aes:
+                    return "loss"
+                return "void"  # draw
             except (ValueError, TypeError):
                 pass
 
         poisson_home = row.get("poisson_home_win", 0.5)
-        if not np.isnan(poisson_home):
-            return "win" if float(poisson_home) >= 0.5 else "loss"
-
-        return "loss"
+        try:
+            ph = float(poisson_home)
+        except (ValueError, TypeError):
+            return "void"
+        if np.isnan(ph):
+            return "void"
+        return "win" if ph >= 0.5 else "loss"
 
     @staticmethod
     def _compute_clv(
@@ -480,7 +509,6 @@ class BettingBacktester:
         bets: List[Dict],
         final_bankroll: float,
         initial_bankroll: float,
-        peak: float,
         bankroll_history: List[Tuple],
     ) -> BettingBacktestResult:
         """Assemble a BettingBacktestResult from simulation data."""
@@ -640,12 +668,15 @@ class BettingBacktester:
                 "commence_time": row.get("commence_time", ""),
                 "home_odds": -110.0,
                 "away_odds": -110.0,
-                "draw_odds": 250.0 if row.get("draw_odds") is not None else 0,
+                "draw_odds": row.get("draw_odds") if row.get("draw_odds") is not None else 250.0,
             })
         df = pd.DataFrame(rows)
         if not df.empty:
-            from omnitrade.data.collectors.betting_data import BettingDataCollector
-            df = BettingDataCollector._add_implied_probabilities(df)
+            for col in ("home_odds", "away_odds", "draw_odds"):
+                if col in df.columns:
+                    df[f"{col.replace('_odds', '')}_implied"] = df[col].apply(
+                        lambda o: 100.0 / (o + 100.0) if o > 0 else abs(o) / (abs(o) + 100.0)
+                    )
         return df
 
     @staticmethod

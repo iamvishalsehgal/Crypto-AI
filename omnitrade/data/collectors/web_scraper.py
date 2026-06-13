@@ -56,6 +56,7 @@ _USER_AGENTS: List[str] = [
 _FEAR_GREED_API = "https://api.alternative.me/fng/"
 _FEAR_GREED_URL = "https://alternative.me/crypto/fear-and-greed-index/"
 _COINGECKO_URL = "https://www.coingecko.com"
+_COINGECKO_API  = "https://api.coingecko.com"
 _COINMARKETCAL_URL = "https://coinmarketcal.com/en/"
 
 # ---------------------------------------------------------------------------
@@ -140,6 +141,9 @@ class WebScraper:
                 text = await resp.text()
                 self._last_request_time = time.monotonic()
                 return text
+        except asyncio.TimeoutError:
+            logger.error("Timeout fetching %s", url)
+            raise
         except aiohttp.ClientResponseError as exc:
             logger.error("HTTP %s fetching %s: %s", exc.status, url, exc.message)
             raise
@@ -167,6 +171,9 @@ class WebScraper:
                 data = await resp.json()
                 self._last_request_time = time.monotonic()
                 return data
+        except asyncio.TimeoutError:
+            logger.error("Timeout fetching JSON %s", url)
+            raise
         except aiohttp.ClientResponseError as exc:
             logger.error("HTTP %s fetching JSON %s: %s", exc.status, url, exc.message)
             raise
@@ -267,7 +274,7 @@ class WebScraper:
 
         try:
             # Use CoinGecko's public API endpoint (no key required)
-            api_url = f"{_COINGECKO_URL}/api/v3/coins/markets"
+            api_url = f"{_COINGECKO_API}/api/v3/coins/markets"
             params = {
                 "vs_currency": "usd",
                 "order": "market_cap_desc",

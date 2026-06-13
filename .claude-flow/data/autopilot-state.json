@@ -3,9 +3,10 @@
   "enabled": true,
   "startTime": 1779906112171,
   "iterations": 0,
-  "maxIterations": 100,
+  "maxIterations": 500,
   "timeoutMinutes": 1440,
   "taskSources": [
+    "team-tasks",
     "swarm-tasks"
   ],
   "lastCheck": null,

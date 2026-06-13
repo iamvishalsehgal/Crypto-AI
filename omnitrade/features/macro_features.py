@@ -32,7 +32,9 @@ class MacroFeatures(FeaturePipelineBase):
     @staticmethod
     def _validate_dataframe(df: pd.DataFrame, required_cols: List[str], name: str) -> None:
         """Raise if *df* is empty or lacks *required_cols*."""
-        if df is None or df.empty:
+        if df is None:
+            raise ValueError(f"{name} DataFrame is None")
+        if df.empty:
             raise ValueError(f"{name} DataFrame is empty")
         missing = set(required_cols) - set(df.columns)
         if missing:

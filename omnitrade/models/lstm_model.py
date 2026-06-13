@@ -127,9 +127,11 @@ class LSTMPredictor(nn.Module):
         """
         if torch.isnan(x).any() or torch.isinf(x).any():
             raise RuntimeError("LSTM input contains NaN or Inf values")
-        rnn_out, _ = self.rnn(x)  # (batch, seq_len, hidden * dir)
-        # Take the output of the last time-step.
-        last_hidden = rnn_out[:, -1, :]  # (batch, hidden * dir)
+        rnn_out, h_n = self.rnn(x)  # (batch, seq_len, hidden*dir), h_n
+        if self.bidirectional:
+            last_hidden = torch.cat([h_n[-2], h_n[-1]], dim=1)
+        else:
+            last_hidden = rnn_out[:, -1, :]
         out = self.dropout(last_hidden)
         logits = self.fc(out)  # (batch, NUM_CLASSES)
         return logits
@@ -221,7 +223,7 @@ class LSTMTrainer:
         # Remap labels to {0, 1, 2} for CrossEntropyLoss.
         # Support both {-1,0,1} (SELL/HOLD/BUY) and {0,1,2} (BUY/HOLD/SELL) conventions.
         unique_labels = set(np.unique(targets))
-        if unique_labels == {-1, 0, 1}:
+        if unique_labels.issubset({-1, 0, 1}):
             targets = targets + 1  # -> {0, 1, 2}
         elif not unique_labels.issubset({0, 1, 2}):
             raise ValueError(
@@ -247,6 +249,12 @@ class LSTMTrainer:
         X = np.array(X_seqs, dtype=np.float32)
         y = np.array(y_seqs, dtype=np.int64)
 
+        if len(X) == 0:
+            raise ValueError(
+                f"Data too short: need at least {sequence_length + 1} rows, "
+                f"got {len(features)}"
+            )
+
         # Time-series split (chronological -- no shuffle).
         split_idx = int(len(X) * (1.0 - val_ratio))
         X_train_raw = X[:split_idx]
@@ -264,13 +272,16 @@ class LSTMTrainer:
             logger.warning("Validation set is empty — cloning training set as validation")
             X_val_raw = X_train_raw
             n_val = n_train
+            y_val_raw = y[:split_idx]
+        else:
+            y_val_raw = y[split_idx:]
         X_val_flat = X_val_raw.reshape(-1, n_feats)
         X_val = self.scaler.transform(X_val_flat).reshape(n_val, seq_len, n_feats)
 
         X_train = torch.tensor(X_train, dtype=torch.float32)
         y_train = torch.tensor(y[:split_idx], dtype=torch.long)
         X_val = torch.tensor(X_val, dtype=torch.float32)
-        y_val = torch.tensor(y[split_idx:], dtype=torch.long)
+        y_val = torch.tensor(y_val_raw, dtype=torch.long)
 
         logger.info(
             "Sequences prepared: train=%d, val=%d, seq_len=%d, features=%d",
@@ -522,15 +533,21 @@ class LSTMTrainer:
             return 0  # HOLD if not ready
 
         if self.feature_columns is not None:
-            available = [c for c in self.feature_columns if c in df.columns]
-            numeric = df[available]
+            missing = [c for c in self.feature_columns if c not in df.columns]
+            if missing:
+                raise ValueError(
+                    f"DataFrame missing {len(missing)} of {len(self.feature_columns)} "
+                    f"training features: {missing}"
+                )
+            numeric = df[self.feature_columns]
         else:
             numeric = df.select_dtypes(include=[np.number])
 
-        nan_count = numeric.isna().sum().sum()
-        if nan_count > 0:
-            logger.warning("LSTMPredictor: %d NaN values replaced with 0 in input", nan_count)
-        numeric = numeric.replace([np.inf, -np.inf], np.nan).fillna(0.0)
+        numeric = numeric.replace([np.inf, -np.inf], np.nan)
+        na_count = numeric.isna().sum().sum()
+        if na_count > 0:
+            logger.warning("LSTMPredictor: %d NaN/Inf values replaced with 0 in input", na_count)
+        numeric = numeric.fillna(0.0)
         n_rows, n_feats = numeric.shape
 
         if n_rows < seq_len:

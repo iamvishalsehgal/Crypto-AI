@@ -208,8 +208,9 @@ class EnsembleVoter:
 
         weighted_scores = self._aggregate_signals(individual_predictions)
 
-        # The winning signal is the class with the highest weighted score.
-        winning_signal = max(weighted_scores, key=weighted_scores.get)  # type: ignore[arg-type]
+        # Winning signal = class with highest weighted score.
+        # Tie-break: prefer HOLD > BUY > SELL to avoid trading on zero information.
+        winning_signal = max(weighted_scores, key=lambda k: (weighted_scores.get(k, 0), k != "HOLD"))  # type: ignore[arg-type, return-value]
 
         # Confidence: proportion of total weight that backed the winner.
         total_weight = sum(
@@ -261,7 +262,7 @@ class EnsembleVoter:
             threshold, and enough models agree.
         """
         if min_agree is None:
-            min_agree = max(2, len(self._models) // 2 + 1)
+            min_agree = max(1, len(self._models) // 2 + 1)
 
         signal = vote_result.get("signal", _HOLD)
         confidence = vote_result.get("confidence", 0.0)
@@ -367,11 +368,10 @@ class EnsembleVoter:
             model_preds = backtest_results[name]
 
             if model_preds.dtype != actual.dtype:
-                logger.warning(
-                    "Model '%s' predictions dtype (%s) != actual dtype (%s) — auto-converting",
-                    name, model_preds.dtype, actual.dtype,
-                )
-                model_preds = model_preds.astype(actual.dtype)
+                if np.issubdtype(model_preds.dtype, np.floating) and np.issubdtype(actual.dtype, np.integer):
+                    model_preds = np.rint(model_preds).astype(actual.dtype)
+                else:
+                    model_preds = model_preds.astype(actual.dtype)
             correct = (model_preds == actual).sum()
             total = len(actual)
             accuracy = correct / total if total > 0 else 0.0
@@ -485,7 +485,9 @@ class EnsembleVoter:
             return _HOLD
 
         # If multi-element array (e.g. LSTM softmax), take argmax first
-        if isinstance(raw, np.ndarray) and raw.ndim >= 1 and len(raw) > 1:
+        if isinstance(raw, np.ndarray) and raw.ndim == 0:
+            raw = float(raw)
+        elif isinstance(raw, np.ndarray) and raw.ndim >= 1 and len(raw) > 1:
             raw = int(np.argmax(raw))
         elif isinstance(raw, (np.ndarray, list, pd.Series)):
             raw = raw[0] if len(raw) > 0 else 0

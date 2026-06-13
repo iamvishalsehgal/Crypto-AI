@@ -53,8 +53,9 @@ class CandlestickImageGenerator:
         ``(height, width)`` of the output images in pixels.
     """
 
-    def __init__(self, image_size: Tuple[int, int] = (64, 64)) -> None:
+    def __init__(self, image_size: Tuple[int, int] = (64, 64), label_threshold: float = 0.02) -> None:
         self.image_height, self.image_width = image_size
+        self.label_threshold = label_threshold
 
     # ------------------------------------------------------------------
     # Public API
@@ -133,10 +134,33 @@ class CandlestickImageGenerator:
     ) -> Tuple[np.ndarray, np.ndarray]:
         """Create an image dataset with labels from a contiguous OHLCV series.
 
-        Labels are derived from next-period returns:
-            * BUY  (``1``)  if return > +0.5 %
-            * SELL (``-1``) if return < -0.5 %
+        Labels are derived from next-period returns (threshold from
+        ``self.label_threshold``, default 2 %):
+            * BUY  (``1``)  if return > +threshold
+            * SELL (``-1``) if return < -threshold
             * HOLD (``0``)  otherwise
+
+        .. warning::
+
+           **Horizon mismatch with stock_backtester labels.**
+
+           This method uses a **1-period forward** return (the candle immediately
+           after the window). Meanwhile ``stock_backtester._generate_labels()``
+           uses a **3-day cumulative** forward return.
+
+           These are different classification problems:
+             - CNN: "What happens in the next candle?"
+             - Backtester: "What happens over the next 3 days?"
+
+           A model trained on 1-period labels will not correctly predict 3-period
+           outcomes. Do NOT integrate CNN predictions into the ensemble until the
+           label horizon is aligned.
+
+           Resolution options:
+             1. Change ``generate_dataset()`` to use N-period cumulative returns
+                (match the backtester).
+             2. Change the backtester to use 1-period returns (match CNN).
+             3. Keep CNN separate as a short-term pattern recognizer.
 
         Parameters
         ----------
@@ -171,7 +195,10 @@ class CandlestickImageGenerator:
 
             try:
                 img = self._render(chunk)
-            except Exception:
+            except Exception as exc:
+                logger.warning(
+                    "Image generation failed for window [%d:%d]: %s", start, end, exc
+                )
                 continue
 
             # Label from the return of the candle immediately after the window.
@@ -182,9 +209,9 @@ class CandlestickImageGenerator:
                 continue
             ret = (close_next - close_current) / close_current
 
-            if ret > 0.005:
+            if ret > self.label_threshold:
                 label = 1   # BUY
-            elif ret < -0.005:
+            elif ret < -self.label_threshold:
                 label = -1  # SELL
             else:
                 label = 0   # HOLD
@@ -485,19 +512,20 @@ class CNNTrainer:
         )
         lbl_tensor = torch.from_numpy(labels_mapped).long()
 
-        # Train / val split.
+        # Chronological split — prevents temporal look-ahead bias.
         n_total = len(img_tensor)
-        n_val = max(1, int(n_total * val_split))
-        n_train = max(1, n_total - n_val)
+        if n_total < 2:
+            raise ValueError(f"Need at least 2 samples, got {n_total}")
+        n_val = max(1, min(int(n_total * val_split), n_total - 1))
+        n_train = n_total - n_val
 
-        indices = torch.randperm(n_total)
-        train_idx = indices[:n_train]
-        val_idx = indices[n_train:]
+        train_idx = list(range(n_train))
+        val_idx = list(range(n_train, n_total))
 
         train_ds = TensorDataset(img_tensor[train_idx], lbl_tensor[train_idx])
         val_ds = TensorDataset(img_tensor[val_idx], lbl_tensor[val_idx])
 
-        train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True)
+        train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=False)
         val_loader = DataLoader(val_ds, batch_size=batch_size, shuffle=False)
 
         optimiser = torch.optim.Adam(self._model.parameters(), lr=learning_rate)

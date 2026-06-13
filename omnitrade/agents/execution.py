@@ -150,7 +150,7 @@ class ExecutionAgent:
                 await self._notifier.send_trade_alert(result)
 
             try:
-                self._db.store_trade(result)
+                await asyncio.to_thread(self._db.store_trade, result)
                 logger.info("Recorded trade: %s %s @ %s", event.signal, event.symbol, result.get("price", 0))
             except Exception:
                 logger.warning("Failed to store trade: %s", result)
@@ -175,7 +175,7 @@ class ExecutionAgent:
                         "circuit_breaker_ok": result.get("circuit_breaker_ok"),
                         "safety_ok": result.get("safety_ok"),
                     }
-                    self._auditor.generate(result, signal_ctx, risk_ctx)
+                    await asyncio.to_thread(self._auditor.generate, result, signal_ctx, risk_ctx)
                 except Exception:
                     logger.exception("Post-trade audit failed")
         else:
@@ -208,7 +208,7 @@ class ExecutionAgent:
 
         if result and result.get("status") in ("filled", "voided"):
             fill_price = result.get("price", event.price)
-            closed = self._pnl.record_exit(event.symbol, fill_price)
+            closed = self._pnl.record_exit(event.symbol, fill_price, exit_fee=result.get("fee", 0) if result else 0.0)
             if closed:
                 logger.info(
                     "PnL recorded: %s %s — $%.2f (%.1f%%)",

@@ -9,7 +9,7 @@ import warnings
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from pydantic import Field, MongoDsn, field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 

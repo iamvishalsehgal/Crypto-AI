@@ -119,10 +119,11 @@ class StockModelFactory:
         if "lstm" in self._models:
             try:
                 trainer = self._models["lstm"]
-                combined = features.copy()
+                combined = X_train.copy()
                 # LSTM prepare_sequences expects {0: SELL, 1: HOLD, 2: BUY}.
                 # labels are {-1, 0, 1} → +1 gives {0, 1, 2} (SELL/HOLD/BUY).
-                combined["signal"] = (labels.values + 1).astype(np.int64)
+                y_train_arr = y_train.values if hasattr(y_train, "values") else y_train
+                combined["signal"] = (y_train_arr + 1).astype(np.int64)
                 seq_len = min(60, max(10, len(combined) // 4))
                 X_train_t, y_train_t, X_val_t, y_val_t = trainer.prepare_sequences(
                     combined, sequence_length=seq_len, target_col="signal",
@@ -187,6 +188,8 @@ class _XGBoostStockAdapter:
 
     def predict(self, df: pd.DataFrame) -> str:
         numeric_cols = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c])]
+        if not numeric_cols:
+            return "HOLD"
         df = df[numeric_cols]
         row = df.iloc[[-1]] if not df.empty else df
         proba = self._model.predict_proba(row)
@@ -213,7 +216,7 @@ class _LSTMStockAdapter:
         try:
             pred = self._trainer.predict_dataframe(df)
             return _INT_TO_SIGNAL.get(pred, "HOLD")
-        except AttributeError:
+        except (AttributeError, ValueError, TypeError):
             return "HOLD"
 
 
@@ -228,7 +231,7 @@ def _lstm_adapter(trainer: Any) -> _LSTMStockAdapter:
 def _evaluate(model: Any, features: pd.DataFrame, labels: pd.Series) -> float:
     try:
         numeric = features.select_dtypes(include=[np.number])
-        numeric = numeric.replace([np.inf, -np.inf], np.nan).dropna(axis=1)
+        numeric = numeric.replace([np.inf, -np.inf], np.nan).fillna(0)
         if numeric.empty:
             return 0.0
         pred = model.predict(numeric)
@@ -239,4 +242,5 @@ def _evaluate(model: Any, features: pd.DataFrame, labels: pd.Series) -> float:
             return 0.0
         return float((pred == labels_arr).mean())
     except Exception:
+        logger.exception("Model evaluation failed")
         return 0.0

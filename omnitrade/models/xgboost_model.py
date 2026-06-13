@@ -31,11 +31,6 @@ from omnitrade.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-# Trading signal encoding used throughout the project.
-_SIGNAL_MAP: Dict[int, str] = {0: "SELL", 1: "HOLD", 2: "BUY"}
-_SIGNAL_INT: Dict[str, int] = {"SELL": -1, "HOLD": 0, "BUY": 1}
-
-
 class XGBoostTrader:
     """XGBoost-based classifier that produces BUY / HOLD / SELL signals.
 
@@ -69,7 +64,6 @@ class XGBoostTrader:
             eval_metric="mlogloss",
             objective="multi:softprob",
             num_class=3,
-            use_label_encoder=False,
             random_state=42,
             n_jobs=-1,
         )
@@ -157,7 +151,12 @@ class XGBoostTrader:
             f1_score(y_val_mapped, val_preds_internal, average="macro", zero_division=0)
         )
 
-        best_iteration = int(self._model.best_iteration) if hasattr(self._model, "best_iteration") and self._model.best_iteration is not None else self._model.n_estimators
+        best_iter = getattr(self._model, "best_iteration", None)
+        if best_iter is None:
+            best_iter = getattr(self._model, "best_ntree_limit", None)
+        if best_iter is None:
+            best_iter = self._model.n_estimators
+        best_iteration = int(best_iter)
 
         report = classification_report(
             y_val_mapped,
@@ -238,7 +237,7 @@ class XGBoostTrader:
         if isinstance(X, pd.DataFrame):
             X_array = X.values
         else:
-            X_array = np.asarray(X)
+            X_array = np.asarray(X, dtype=np.float64)
         if not np.isfinite(X_array).all():
             raise RuntimeError("XGBoostTrader.predict_proba received NaN or Inf values")
         return self._model.predict_proba(X)
@@ -263,6 +262,12 @@ class XGBoostTrader:
         self._check_fitted()
 
         importances = self._model.feature_importances_
+        if self._feature_names and len(self._feature_names) != len(importances):
+            logger.warning(
+                "Feature name count (%d) != importance count (%d); using generic names",
+                len(self._feature_names), len(importances),
+            )
+            self._feature_names = None
         names = (
             self._feature_names
             if self._feature_names
@@ -315,8 +320,8 @@ class XGBoostTrader:
             booster_names = self._model.get_booster().feature_names
             if booster_names:
                 self._feature_names = booster_names
-        except Exception:
-            pass
+        except AttributeError:
+            logger.warning("Could not read feature names from booster (not saved or incompatible format).")
         logger.info("Model loaded from %s", path)
 
     # ------------------------------------------------------------------
@@ -334,7 +339,14 @@ class XGBoostTrader:
     @staticmethod
     def _remap_labels(y: Union[np.ndarray, pd.Series]) -> np.ndarray:
         """Map project labels ``{-1, 0, 1}`` to XGBoost classes ``{0, 1, 2}``."""
-        arr = np.asarray(y, dtype=int)
+        arr = np.asarray(y, dtype=float)
+        if not np.isfinite(arr).all():
+            raise ValueError("Labels contain NaN or Inf values")
+        arr = arr.astype(int)
+        if not set(np.unique(arr)).issubset({-1, 0, 1}):
+            raise ValueError(
+                f"Labels must be in {{-1, 0, 1}}, got {sorted(set(np.unique(arr)))}"
+            )
         return arr + 1  # -1 -> 0, 0 -> 1, 1 -> 2
 
     @staticmethod

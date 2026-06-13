@@ -118,6 +118,9 @@ class OnChainCollector:
             async with session.get(url, params=params, headers=headers) as resp:
                 resp.raise_for_status()
                 return await resp.json()
+        except asyncio.TimeoutError:
+            logger.error("Timeout fetching %s after %.1fs", url, self._limiter._period if hasattr(self._limiter, '_period') else 30)
+            raise
         except aiohttp.ClientResponseError as exc:
             logger.error("HTTP %s for %s: %s", exc.status, url, exc.message)
             raise
@@ -156,7 +159,11 @@ class OnChainCollector:
         if self._alchemy_key:
             transfers = await self._fetch_whale_alchemy(min_value_usd)
         elif self._etherscan_key:
-            transfers = await self._fetch_whale_etherscan(min_value_usd)
+            try:
+                transfers = await self._fetch_whale_etherscan(min_value_usd)
+            except NotImplementedError:
+                logger.warning("Whale Etherscan not implemented — returning empty")
+                transfers = []
         else:
             logger.warning(
                 "No Alchemy or Etherscan API key configured; "
@@ -210,6 +217,7 @@ class OnChainCollector:
                 result["trend"] = self._compute_trend([p.get("v", 0) for p in data[-7:]])
         except Exception:
             logger.exception("Failed to fetch active addresses for %s", asset)
+            return result  # don't cache failure
 
         self._cache.set(cache_key, result, ttl=_CACHE_MEDIUM)
         return result
@@ -302,7 +310,7 @@ class OnChainCollector:
                 result["fast"] = float(oracle.get("FastGasPrice", 0))
             except Exception:
                 logger.exception("Failed to fetch gas fees via Etherscan")
-        else:
+        elif not self._etherscan_key:
             logger.warning("No API key for gas fee retrieval")
 
         self._cache.set(cache_key, result, ttl=_CACHE_SHORT)
@@ -359,6 +367,7 @@ class OnChainCollector:
                 result["net_flow"] = result["inflow"] - result["outflow"]
         except Exception:
             logger.exception("Failed to fetch exchange flows for %s", asset)
+            return result  # don't cache failure
 
         self._cache.set(cache_key, result, ttl=_CACHE_MEDIUM)
         return result
@@ -407,15 +416,18 @@ class OnChainCollector:
             "block_height": f"{_GLASSNODE_BASE}/metrics/blockchain/block_height",
         }
 
+        any_success = False
         for key, url in metric_map.items():
             try:
                 data = await self._request(url, params=base_params)
                 if data and isinstance(data, list) and data:
                     result[key] = data[-1].get("v")
+                    any_success = True
             except Exception:
                 logger.warning("Could not fetch %s for %s", key, asset)
 
-        self._cache.set(cache_key, result, ttl=_CACHE_LONG)
+        if any_success:
+            self._cache.set(cache_key, result, ttl=_CACHE_LONG)
         return result
 
     # ------------------------------------------------------------------ #
@@ -469,7 +481,7 @@ class OnChainCollector:
                     # Alchemy returns value in Wei for external transfers.
                     # Convert to ETH-equivalent USD before filtering.
                     value_eth = float(value) / 1e18
-                    if value_eth * max(eth_price, 1.0) < min_value_usd:
+                    if value_eth * max(eth_price or 0, 1.0) < min_value_usd:
                         continue
                 transfers.append(
                         {
@@ -492,25 +504,19 @@ class OnChainCollector:
         self,
         min_value_usd: float,
     ) -> List[Dict[str, Any]]:
-        """Fetch large ETH transactions via Etherscan."""
-        params = {
-            "module": "account",
-            "action": "txlist",
-            "address": "0x0000000000000000000000000000000000000000",  # BUG: burn address — no whale list available
-            "startblock": 0,
-            "endblock": 99999999,
-            "page": 1,
-            "offset": 100,
-            "sort": "desc",
-            "apikey": self._etherscan_key,
-        }
+        """Fetch large ETH transactions via Etherscan.
 
-        logger.warning(
-            "Whale Etherscan using burn address — returning empty "
-            "(no whale address list configured). "
-            "TODO: implement wallet-of-interest tracking."
+        .. note::
+
+           Not yet implemented — requires a curated list of whale wallet
+           addresses.  Etherscan's ``txlist`` endpoint queries a single
+           address; the burn address is a placeholder.
+        """
+        raise NotImplementedError(
+            "Whale detection via Etherscan is not yet implemented. "
+            "Configure an Alchemy API key in settings for whale transfer "
+            "detection, or provide a whale address list for Etherscan."
         )
-        return []
 
     @staticmethod
     def _compute_trend(values: List[float]) -> str:

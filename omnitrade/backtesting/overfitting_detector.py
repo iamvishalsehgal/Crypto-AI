@@ -83,6 +83,10 @@ class OverfittingDetector:
         Returns:
             Probability of overfitting in ``[0, 1]``.
         """
+        # Guard: NaN/Inf returns produce bogus 100% overfitting probability
+        if np.any(~np.isfinite(in_sample_returns)) or np.any(~np.isfinite(out_sample_returns)):
+            return float("nan")
+
         is_sharpe = self._annualised_sharpe(in_sample_returns)
         oos_sharpe = self._annualised_sharpe(out_sample_returns)
         observed_gap = is_sharpe - oos_sharpe
@@ -91,7 +95,7 @@ class OverfittingDetector:
         split_idx = len(in_sample_returns)
         count_worse = 0
 
-        rng = np.random.default_rng(42)
+        rng = np.random.default_rng()
         for _ in range(n_trials):
             perm = rng.permutation(combined)
             perm_is = self._annualised_sharpe(perm[:split_idx])
@@ -130,23 +134,24 @@ class OverfittingDetector:
             List of ``(train_indices, test_indices)`` tuples.
         """
         n = len(data)
+        if n < n_splits:
+            raise ValueError(
+                f"Data length ({n}) must be >= n_splits ({n_splits})"
+            )
         embargo_size = max(1, int(n * embargo_pct))
-        fold_size = n // n_splits
         indices = np.arange(n)
+        # Use array_split so remainder rows are distributed across folds
+        fold_indices = np.array_split(indices, n_splits)
         splits: List[Tuple[np.ndarray, np.ndarray]] = []
 
         for i in range(n_splits):
-            test_start = i * fold_size
-            test_end = min(test_start + fold_size, n)
-            test_idx = indices[test_start:test_end]
+            test_idx = fold_indices[i]
+            test_start = int(test_idx[0])
 
-            # Purge: remove embargo region around test fold
-            purge_start = max(0, test_start - embargo_size)
-            purge_end = min(n, test_end + embargo_size)
-            train_idx = np.concatenate([
-                indices[:purge_start],
-                indices[purge_end:],
-            ])
+            # Purge: remove embargo region before test fold to prevent
+            # look-ahead bias — never train on future data
+            train_end = max(0, test_start - embargo_size)
+            train_idx = indices[:train_end]
 
             if len(train_idx) > 0 and len(test_idx) > 0:
                 splits.append((train_idx, test_idx))
@@ -190,8 +195,8 @@ class OverfittingDetector:
             + euler_mascheroni * stats.norm.ppf(1.0 - 1.0 / (n_trials * np.e))
         )
 
-        # Non-normality correction
-        correction = 1.0 - skew * sharpe_observed + ((kurtosis - 3.0) / 4.0) * sharpe_observed ** 2
+        # Non-normality correction (Bailey & Lopez de Prado 2014)
+        correction = 1.0 + (skew / 2.0) * sharpe_observed - ((kurtosis - 3.0) / 4.0) * sharpe_observed ** 2
         if correction <= 0:
             correction = 1e-6
 
@@ -208,8 +213,12 @@ class OverfittingDetector:
         return deflated
 
     def is_overfitted(self, probability: float) -> bool:
-        """Return ``True`` if the overfitting probability exceeds the threshold."""
-        return probability > self.threshold
+        """Return ``True`` if overfitting is detected.
+
+        Low probability (< threshold) means the IS/OOS performance gap is
+        systematic (few random splits produce equally large gaps), which
+        indicates the strategy is overfit to the training period."""
+        return probability < self.threshold
 
     def detect_and_report(
         self,
@@ -237,7 +246,9 @@ class OverfittingDetector:
         is_sharpe = self._annualised_sharpe(in_sample_returns)
         oos_sharpe = self._annualised_sharpe(out_sample_returns)
 
-        sharpe_std = np.std([is_sharpe, oos_sharpe]) if is_sharpe != oos_sharpe else 0.5
+        # Estimate Sharpe standard error from length of IS returns;
+        # ~1/sqrt(T) is a first-order approximation (Mertens 2002).
+        sharpe_std = float(1.0 / np.sqrt(max(len(in_sample_returns), 2)))
         deflated = self.deflated_sharpe_ratio(
             sharpe_observed=is_sharpe,
             sharpe_std=sharpe_std,
@@ -251,20 +262,20 @@ class OverfittingDetector:
 
         if overfitted:
             recommendation = (
-                f"REJECT: overfitting probability {probability:.1%} exceeds "
+                f"REJECT: overfitting detected — probability {probability:.1%} below "
                 f"threshold {self.threshold:.0%}.  Performance degradation "
                 f"{degradation:.1%}.  Retrain with regularisation or reduce "
                 f"strategy complexity."
             )
-        elif probability > self.threshold * 0.7:
+        elif probability < self.threshold * 2.0:
             recommendation = (
                 f"CAUTION: overfitting probability {probability:.1%} is near "
-                f"threshold.  Monitor out-of-sample performance closely."
+                f"threshold {self.threshold:.0%}.  Monitor out-of-sample performance closely."
             )
         else:
             recommendation = (
-                f"ACCEPT: overfitting probability {probability:.1%} is within "
-                f"acceptable range.  Strategy appears robust."
+                f"ACCEPT: overfitting probability {probability:.1%} is well above "
+                f"threshold {self.threshold:.0%}.  Strategy appears robust."
             )
 
         report = OverfittingReport(

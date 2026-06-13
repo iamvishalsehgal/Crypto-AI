@@ -176,7 +176,7 @@ class ModelTrainer:
             # Also prepare an out-of-sample validation set from the next segment.
             oos_trainer = LSTMTrainer(self.settings, model_type=model_type)
             oos_trainer.scaler = trainer.scaler  # reuse training scaler
-            oos_data = features_df.iloc[train_end:val_end]
+            oos_data = features_df.iloc[train_end:val_end].copy()
             if len(oos_data) > sequence_length:
                 oos_feature_cols = [c for c in oos_data.columns if c != target_col and pd.api.types.is_numeric_dtype(oos_data[c])]
                 oos_features = trainer.scaler.transform(
@@ -422,16 +422,14 @@ class ModelTrainer:
         rec = float(recall_score(y_true, preds, average="weighted", zero_division=0))
         f1 = float(f1_score(y_true, preds, average="weighted", zero_division=0))
 
-        # Simple Sharpe proxy: treat each correct prediction of BUY (0) or
-        # SELL (2) as +1 return, wrong as -1, HOLD as 0.
+        # Pseudo-Sharpe: +1 correct BUY/SELL, 0 correct HOLD, -1 any mismatch
+        # (wrong direction, missed trade, or false signal).
         pseudo_returns = []
         for pred, true in zip(preds, y_true):
-            if pred == true and pred != 1:  # correct non-HOLD
-                pseudo_returns.append(1.0)
-            elif pred != true and pred != 1:  # wrong non-HOLD
-                pseudo_returns.append(-1.0)
+            if pred == true:
+                pseudo_returns.append(1.0 if pred != 1 else 0.0)
             else:
-                pseudo_returns.append(0.0)
+                pseudo_returns.append(-1.0)
 
         returns_arr = np.array(pseudo_returns)
         sharpe = 0.0

@@ -142,7 +142,7 @@ class MetricsExporter:
 
         self._trades_total.labels(symbol=symbol, side=side).inc()
 
-        if pnl is not None:
+        if pnl is not None and not (isinstance(pnl, float) and (pnl != pnl)):
             self._trade_pnl.labels(symbol=symbol).set(float(pnl))
 
         logger.debug("Trade metric updated: %s %s", side, symbol)
@@ -160,7 +160,7 @@ class MetricsExporter:
             return
 
         total_value = portfolio.get("total_value")
-        if total_value is not None:
+        if total_value is not None and not (isinstance(total_value, float) and (total_value != total_value)):
             self._portfolio_value.set(float(total_value))
 
         positions = portfolio.get("active_positions")
@@ -168,7 +168,7 @@ class MetricsExporter:
             self._active_positions.set(int(positions))
 
         drawdown = portfolio.get("daily_drawdown")
-        if drawdown is not None:
+        if drawdown is not None and not (isinstance(drawdown, float) and (drawdown != drawdown)):
             self._daily_drawdown.set(float(drawdown))
 
         logger.debug("Portfolio metric updated.")

@@ -15,6 +15,7 @@ import pandas as pd
 from omnitrade.agents.bus import EventBus, FeatureEvent, MarketDataEvent
 from omnitrade.features.technical import TechnicalFeatures
 from omnitrade.features.stock_features import StockFeaturePipeline
+from omnitrade.features.alpha_zoo.features import AlphaZooFeatures
 from omnitrade.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -38,6 +39,7 @@ class FeatureBuilderAgent:
         self._bus = bus
         self._tech = tech_features
         self._stock_features = stock_features
+        self._alpha_zoo = AlphaZooFeatures(max_alphas=30, universe="crypto")
 
     async def run(self) -> None:
         """Consume MarketDataEvents, compute features, publish FeatureEvents."""
@@ -61,9 +63,15 @@ class FeatureBuilderAgent:
         if ohlcv is None or ohlcv.empty:
             return None
 
-        if event.asset_type == "crypto":
+        if event.asset_type.lower() == "crypto":
             features = self._tech.compute_all(ohlcv)
-        elif event.asset_type == "stock" and self._stock_features is not None:
+            try:
+                alpha_features = self._alpha_zoo.compute_all(ohlcv)
+                if not alpha_features.empty:
+                    features = pd.concat([features, alpha_features], axis=1)
+            except Exception:
+                logger.debug("Alpha zoo skipped for %s", event.symbol, exc_info=True)
+        elif event.asset_type.lower() == "stock" and self._stock_features is not None:
             fundamentals = event.ticker.get("fundamentals", {}) if event.ticker else {}
             features = self._stock_features.compute_all(ohlcv, fundamentals)
         else:

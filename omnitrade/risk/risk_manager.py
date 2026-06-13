@@ -75,6 +75,10 @@ class RiskManager:
             raise ValueError(f"stop_loss must be > 0, got {self.stop_loss}")
         if self.take_profit <= 0:
             raise ValueError(f"take_profit must be > 0, got {self.take_profit}")
+        if not 0.0 <= self.max_daily_drawdown <= 1.0:
+            raise ValueError(
+                f"max_daily_drawdown must be in [0, 1], got {self.max_daily_drawdown}"
+            )
 
         # Shared halt authority (optional, eliminates dual-halt)
         self._safety = safety
@@ -333,6 +337,8 @@ class RiskManager:
         self, entry_price: float, current_price: float, side: str = "long"
     ) -> bool:
         """Return ``True`` if the stop-loss has been triggered."""
+        if entry_price <= 0 or not np.isfinite(entry_price):
+            return False
         if side == "long":
             pct_change = (current_price - entry_price) / entry_price
             return pct_change <= -self.stop_loss
@@ -344,6 +350,8 @@ class RiskManager:
         self, entry_price: float, current_price: float, side: str = "long"
     ) -> bool:
         """Return ``True`` if the take-profit target has been reached."""
+        if entry_price <= 0 or not np.isfinite(entry_price):
+            return False
         if side == "long":
             pct_change = (current_price - entry_price) / entry_price
             return pct_change >= self.take_profit
@@ -405,6 +413,9 @@ class RiskManager:
             )
             return False
         self.track_equity(portfolio_value)
+        if not np.isfinite(daily_pnl):
+            logger.warning("daily_pnl is NaN/Inf — skipping drawdown check")
+            return False
         if self._intraday_peak_equity is not None and self._intraday_peak_equity > 0:
             peak_to_trough = (
                 (self._intraday_peak_equity - portfolio_value)
@@ -557,12 +568,14 @@ class RiskManager:
         """
         actions: List[Dict] = []
         for pos in positions:
-            symbol = pos["symbol"]
+            symbol = pos.get("symbol", "")
+            if not symbol:
+                continue
             price = current_prices.get(symbol)
             if price is None:
                 continue
 
-            entry = pos["entry_price"]
+            entry = pos.get("entry_price", 0.0)
             side = pos.get("side", "long")
             pos_id = pos.get("id", symbol)
             asset_type = pos.get("asset_type", "crypto")
@@ -605,7 +618,7 @@ class RiskManager:
         equity = portfolio_state.equity or 1.0
         drawdown = -portfolio_state.daily_pnl / equity if portfolio_state.daily_pnl < 0 else 0.0
         total_exposure = sum(
-            p.get("amount", 0) * p.get("entry_price", 0)
+            p.get("amount", p.get("shares", p.get("base_amount", 0))) * p.get("entry_price", 0)
             for p in portfolio_state.open_positions
         )
 
