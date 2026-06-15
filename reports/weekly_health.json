@@ -1,9 +1,9 @@
 {
-  "timestamp": "2026-06-08T08:22:54.590337+00:00",
+  "timestamp": "2026-06-15T09:34:53.805089+00:00",
   "health": {
     "http_status": 200,
-    "overall": "healthy",
-    "timestamp": "2026-06-08T08:22:54.590313+00:00",
+    "overall": "degraded",
+    "timestamp": "2026-06-15T09:34:53.805065+00:00",
     "lanes": {
       "total": 3,
       "active": 3,
@@ -16,9 +16,9 @@
       }
     },
     "system": {
-      "cpu_percent": 1.0,
-      "memory_percent": 12.1,
-      "disk_percent": 89.8
+      "cpu_percent": 2.0,
+      "memory_percent": 12.8,
+      "disk_percent": 91.6
     }
   },
   "lanes": {
