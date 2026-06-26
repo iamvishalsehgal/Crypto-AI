@@ -19,6 +19,7 @@ Usage::
 from __future__ import annotations
 
 import math
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable, Dict, List, Optional, Protocol, Tuple
 
 import numpy as np
@@ -182,19 +183,41 @@ class EnsembleVoter:
 
         individual_predictions: Dict[str, str] = {}
 
-        for name, (model, _weight) in self._models.items():
-            try:
-                prediction = self._get_prediction(model, features)
-                individual_predictions[name] = prediction
-                self._failure_counts[name] = 0  # reset on success
-            except Exception as exc:
-                self._failure_counts[name] = self._failure_counts.get(name, 0) + 1
-                fails = self._failure_counts[name]
-                logger.error(
-                    "Model '%s' failed during prediction (consecutive: %d/%d): %s",
-                    name, fails, self._max_consecutive_failures, exc,
-                )
-                individual_predictions[name] = _HOLD
+        # Parallelise model predictions — XGBoost/LightGBM release the GIL
+        # during native inference, so threading is effective for 2+ models.
+        model_items = list(self._models.items())
+        if len(model_items) >= 2:
+            def _predict_one(name: str, model: Any) -> Tuple[str, str]:
+                try:
+                    pred = self._get_prediction(model, features)
+                    return name, pred
+                except Exception:
+                    return name, _HOLD
+
+            with ThreadPoolExecutor(max_workers=min(len(model_items), 4)) as pool:
+                futures = {
+                    pool.submit(_predict_one, name, model): name
+                    for name, (model, _) in model_items
+                }
+                for future in as_completed(futures):
+                    name, prediction = future.result()
+                    individual_predictions[name] = prediction
+                    if prediction != _HOLD:
+                        self._failure_counts[name] = 0  # reset on success
+        else:
+            for name, (model, _weight) in model_items:
+                try:
+                    prediction = self._get_prediction(model, features)
+                    individual_predictions[name] = prediction
+                    self._failure_counts[name] = 0  # reset on success
+                except Exception as exc:
+                    self._failure_counts[name] = self._failure_counts.get(name, 0) + 1
+                    fails = self._failure_counts[name]
+                    logger.error(
+                        "Model '%s' failed during prediction (consecutive: %d/%d): %s",
+                        name, fails, self._max_consecutive_failures, exc,
+                    )
+                    individual_predictions[name] = _HOLD
 
         # If ALL registered models have exceeded max failures, halt.
         if self._models and all(

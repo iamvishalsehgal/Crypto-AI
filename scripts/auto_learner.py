@@ -357,13 +357,48 @@ def calibrate_ensemble(
 def evaluate_improvement(
     new_weights: Dict[str, float],
     old_weights: Optional[Dict[str, float]],
+    new_metrics: Optional[Dict[str, float]] = None,
+    old_metrics: Optional[Dict[str, float]] = None,
 ) -> Tuple[bool, list[str]]:
-    """Check if the new ensemble is meaningfully different/better."""
+    """Check if the new ensemble is meaningfully better. Requires evidence."""
     reasons = []
 
     if old_weights is None:
         reasons.append("First training run — establishing baseline")
         return True, reasons
+
+    # Quality floor: new ensemble must meet minimum standards
+    if new_metrics:
+        new_acc = new_metrics.get("ensemble_accuracy", 0)
+        old_acc = old_metrics.get("ensemble_accuracy", 0) if old_metrics else 0
+
+        # Hard floor: accuracy must be > random (0.33 for 3-class)
+        if new_acc < 0.35:
+            reasons.append(
+                f"REJECTED: new ensemble accuracy {new_acc:.3f} below "
+                f"random-chance floor (0.35)"
+            )
+            return False, reasons
+
+        # Degradation gate: new model must not be >5% worse than old
+        if old_acc > 0 and new_acc < old_acc * 0.95:
+            reasons.append(
+                f"REJECTED: accuracy degraded {old_acc:.3f} → {new_acc:.3f} "
+                f"({(old_acc - new_acc) / old_acc:.1%} drop)"
+            )
+            return False, reasons
+
+        # Improvement: log if meaningfully better
+        if new_acc > old_acc * 1.02:
+            reasons.append(
+                f"Accuracy improved: {old_acc:.3f} → {new_acc:.3f} "
+                f"({(new_acc - old_acc) / old_acc:.1%} gain)"
+            )
+        else:
+            reasons.append(
+                f"Accuracy stable: {old_acc:.3f} → {new_acc:.3f} "
+                f"(within 2% — deploying for data freshness)"
+            )
 
     # Compare total weight (more confident models = better)
     new_total = sum(new_weights.values())
@@ -385,7 +420,7 @@ def evaluate_improvement(
     if not reasons:
         reasons.append("No significant changes in model performance")
 
-    # Always save new models — they're trained on more recent data
+    # Deploy only if quality floor passed (if metrics provided) or first run
     return True, reasons
 
 
@@ -398,9 +433,28 @@ def save_models(trained_models: Dict[str, Tuple[Any, Dict]], weights: Dict[str, 
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
     ENSEMBLE_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
 
-    # Save ensemble weights
+    # Compute ensemble-level metrics from individual model metrics
+    ensemble_metrics = {}
+    accuracies = []
+    for name, (_, metrics) in trained_models.items():
+        acc = metrics.get("val_accuracy", 0) or metrics.get("mean_accuracy", 0) or metrics.get("accuracy", 0)
+        if acc > 0:
+            accuracies.append(acc)
+    if accuracies:
+        ensemble_metrics["ensemble_accuracy"] = sum(accuracies) / len(accuracies)
+    # Carry through individual model f1 scores if available
+    f1s = []
+    for name, (_, metrics) in trained_models.items():
+        f1 = metrics.get("val_f1_macro", 0) or metrics.get("mean_f1", 0) or metrics.get("f1", 0)
+        if f1 > 0:
+            f1s.append(f1)
+    if f1s:
+        ensemble_metrics["ensemble_f1"] = sum(f1s) / len(f1s)
+
+    # Save ensemble weights + metrics
     config = {
         "weights": weights,
+        "metrics": ensemble_metrics,
         "last_updated": datetime.now(timezone.utc).isoformat(),
         "models": list(weights.keys()),
     }
@@ -434,6 +488,18 @@ def load_previous_weights() -> Optional[Dict[str, float]]:
         with open(ENSEMBLE_CONFIG_PATH) as f:
             config = json.load(f)
         return config.get("weights", None)
+    except (json.JSONDecodeError, OSError):
+        return None
+
+
+def load_previous_metrics() -> Optional[Dict[str, float]]:
+    """Load ensemble metrics from previous run."""
+    if not ENSEMBLE_CONFIG_PATH.exists():
+        return None
+    try:
+        with open(ENSEMBLE_CONFIG_PATH) as f:
+            config = json.load(f)
+        return config.get("metrics", None)
     except (json.JSONDecodeError, OSError):
         return None
 
@@ -485,8 +551,14 @@ def main() -> int:
         logger.error("No features produced — aborting")
         return 1
 
-    # Combine features from all symbols
-    combined = pd.concat(all_features, ignore_index=True)
+    # Combine features from all symbols preserving temporal order
+    combined = pd.concat(all_features, ignore_index=False)
+    # Sort chronologically to prevent cross-symbol temporal leakage
+    if isinstance(combined.index, pd.DatetimeIndex):
+        combined = combined.sort_index()
+    elif "timestamp" in combined.columns:
+        combined = combined.sort_values("timestamp")
+        combined = combined.drop(columns=["timestamp"])
     combined = combined.dropna()
     logger.info("  Combined feature matrix: %d rows x %d columns", len(combined), len(combined.columns))
 
@@ -505,7 +577,19 @@ def main() -> int:
     # 5. Compare to previous
     logger.info("Step 5: Evaluating improvement...")
     old_weights = load_previous_weights()
-    improved, reasons = evaluate_improvement(new_weights, old_weights)
+    old_metrics = load_previous_metrics()
+
+    # Compute ensemble-level metrics from newly trained models
+    new_metrics: dict = {}
+    accuracies = []
+    for name, (_, metrics) in trained_models.items():
+        acc = metrics.get("val_accuracy", 0) or metrics.get("mean_accuracy", 0) or metrics.get("accuracy", 0)
+        if acc > 0:
+            accuracies.append(acc)
+    if accuracies:
+        new_metrics["ensemble_accuracy"] = sum(accuracies) / len(accuracies)
+
+    improved, reasons = evaluate_improvement(new_weights, old_weights, new_metrics, old_metrics)
 
     logger.info("─" * 60)
     for r in reasons:

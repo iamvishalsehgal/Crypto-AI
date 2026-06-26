@@ -7,7 +7,9 @@ Ported from Vibe-Trading's agent/src/factors/registry.py (HKUDS, MIT license).
 from __future__ import annotations
 
 import ast
+import hashlib
 import importlib
+import os
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -321,6 +323,8 @@ class AlphaRegistry:
         except ImportError:
             # Fallback: load from file path
             path = self._py_paths[alpha.id]
+            # Integrity check: verify file hash against known-good manifest
+            self._verify_file_integrity(alpha.id, path)
             spec = importlib.util.spec_from_file_location(alpha.module_path, path)
             if spec is None or spec.loader is None:
                 raise RegistryError(f"Cannot load module for {alpha.id}")
@@ -330,6 +334,74 @@ class AlphaRegistry:
 
         self._module_cache[alpha.module_path] = module
         return module
+
+    # ------------------------------------------------------------------
+    # Integrity verification
+    # ------------------------------------------------------------------
+
+    _MANIFEST_PATH: Optional[Path] = None
+
+    @staticmethod
+    def _compute_file_hash(path: Path) -> str:
+        """Compute SHA-256 hash of a file."""
+        sha = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(8192), b""):
+                sha.update(chunk)
+        return sha.hexdigest()
+
+    @classmethod
+    def _load_manifest(cls) -> Dict[str, str]:
+        """Load the known-good hash manifest (alpha_id → sha256)."""
+        manifest_path = cls._MANIFEST_PATH
+        if manifest_path is None:
+            manifest_path = Path(__file__).resolve().parent / "alpha_manifest.json"
+        if not manifest_path.exists():
+            logger.warning(
+                "Alpha manifest not found at %s — all files treated as unverified",
+                manifest_path,
+            )
+            return {}
+        try:
+            import json
+            raw = json.loads(manifest_path.read_text())
+            return {entry["id"]: entry["sha256"] for entry in raw.get("alphas", [])}
+        except Exception as exc:
+            logger.warning("Failed to load alpha manifest: %s", exc)
+            return {}
+
+    @classmethod
+    def _verify_file_integrity(cls, alpha_id: str, path: Path) -> None:
+        """Verify a Python file's hash against the manifest. Warns on mismatch.
+
+        Does NOT block execution — only logs warnings so legitimate new alphas
+        are not broken. A future hard-enforcement mode can set
+        ``ALPHA_ZOO_ENFORCE_HASHES=true`` in the environment.
+        """
+        manifest = cls._load_manifest()
+        if not manifest:
+            return  # No manifest — nothing to verify against
+
+        expected = manifest.get(alpha_id)
+        if expected is None:
+            logger.warning(
+                "Alpha %s not in manifest — unverified code will be executed. "
+                "Run: python -m omnitrade.features.alpha_zoo.manifest --update",
+                alpha_id,
+            )
+            return
+
+        actual = cls._compute_file_hash(path)
+        if actual != expected:
+            msg = (
+                f"Alpha {alpha_id} hash mismatch!\n"
+                f"  Expected: {expected}\n"
+                f"  Actual:   {actual}\n"
+                f"  The file may have been tampered with or modified unexpectedly."
+            )
+            if os.environ.get("ALPHA_ZOO_ENFORCE_HASHES", "").lower() in ("1", "true", "yes"):
+                raise RegistryError(msg)
+            logger.warning(msg)
 
     # ------------------------------------------------------------------
     # Validation

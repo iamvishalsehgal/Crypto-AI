@@ -483,14 +483,10 @@ class LSTMTrainer:
         if not path.exists():
             raise FileNotFoundError(f"Checkpoint not found: {path}")
 
-        # Safe unpickling: register StandardScaler as a safe global for PyTorch 2.6+.
-        # Falls back to weights_only=False for older PyTorch versions.
-        try:
-            torch.serialization.add_safe_globals([StandardScaler])
-            use_weights_only = True
-        except AttributeError:
-            use_weights_only = False  # pre-2.6: must allow non-tensor unpickling
-        checkpoint = torch.load(path, map_location=self.device, weights_only=use_weights_only)
+        # SECURITY: weights_only=True prevents arbitrary code execution via
+        # pickle deserialization. Requires PyTorch >= 2.6.
+        torch.serialization.add_safe_globals([StandardScaler])
+        checkpoint = torch.load(path, map_location=self.device, weights_only=True)
 
         self.model_type = checkpoint["model_type"]
         self.hidden_size = checkpoint["hidden_size"]

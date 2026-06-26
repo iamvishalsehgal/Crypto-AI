@@ -1031,7 +1031,8 @@ class TradingBot:
                     symbol, result.total_return * 100, result.sharpe_ratio,
                     result.max_drawdown * 100, result.total_trades,
                 )
-                engine.plot_results(result, save_path=str(output_dir / f"backtest_{symbol.replace('/', '_')}.png"))
+                safe_name = Path(f"backtest_{symbol}").name.replace('/', '_').replace('\\', '_')
+                engine.plot_results(result, save_path=str(output_dir / f"{safe_name}.png"))
 
         # ----- Stock backtest -----
         if self.router.get_status()["has_stock"]:
@@ -1046,7 +1047,8 @@ class TradingBot:
                         ticker, result.total_return * 100, result.sharpe_ratio,
                         result.max_drawdown * 100, result.total_trades,
                     )
-                    stock_bt.plot(result, save_path=str(output_dir / f"backtest_stock_{ticker}.png"))
+                    safe_ticker = Path(f"stock_{ticker}").name.replace('/', '_').replace('\\', '_')
+                    stock_bt.plot(result, save_path=str(output_dir / f"backtest_{safe_ticker}.png"))
                 except Exception as exc:
                     logger.error("Stock backtest failed for %s: %s", ticker, exc)
 
@@ -1063,7 +1065,8 @@ class TradingBot:
                         sport, result.total_bets, result.win_rate * 100,
                         result.roi_pct, result.total_pnl, result.clv_positive_pct * 100,
                     )
-                    bet_bt.plot(result, save_path=str(output_dir / f"backtest_betting_{sport}.png"))
+                    safe_sport = Path(f"betting_{sport}").name.replace('/', '_').replace('\\', '_')
+                    bet_bt.plot(result, save_path=str(output_dir / f"backtest_{safe_sport}.png"))
                 except Exception as exc:
                     logger.error("Betting backtest failed for %s: %s", sport, exc)
 

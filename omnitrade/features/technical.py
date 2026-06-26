@@ -8,15 +8,21 @@ named: open, high, low, close, volume.
 
 from __future__ import annotations
 
+import hashlib
 from typing import List, Optional
 
 import numpy as np
 import pandas as pd
 
 from omnitrade.config.settings import Settings
+from omnitrade.utils.cache import TTLCache
 from omnitrade.utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+# Module-level cache: avoid recomputing indicators for the same input window
+# (common in backtests during ranging/sideways periods). 5-min TTL.
+_compute_cache = TTLCache(default_ttl=300.0)
 
 
 class TechnicalFeatures:
@@ -58,6 +64,14 @@ class TechnicalFeatures:
             Original data plus all computed indicator columns.
         """
         self._validate_ohlcv(df)
+
+        # Cache key: hash of close prices + row count (cheap, stable)
+        cache_key = hashlib.md5(df["close"].values.tobytes()[:1024]).hexdigest()
+        cache_key += f":{len(df)}"
+        cached = _compute_cache.get(cache_key)
+        if cached is not None:
+            return cached.copy()
+
         result = df.copy()
 
         indicator_names = ["rsi", "macd", "bollinger", "ema", "atr", "obv",
@@ -175,6 +189,7 @@ class TechnicalFeatures:
             indicators_succeeded, indicators_total,
             result.shape[1] - df.shape[1],
         )
+        _compute_cache.set(cache_key, result.copy())
         return result
 
     # ------------------------------------------------------------------

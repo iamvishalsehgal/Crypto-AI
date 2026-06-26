@@ -101,8 +101,11 @@ class WebScraper:
 
     async def _get_session(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
+            import ssl
+            ssl_context = ssl.create_default_context()
             self._session = aiohttp.ClientSession(
                 timeout=aiohttp.ClientTimeout(total=self._timeout),
+                connector=aiohttp.TCPConnector(ssl=ssl_context),
             )
         return self._session
 

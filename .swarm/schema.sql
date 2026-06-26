@@ -6,6 +6,7 @@
 PRAGMA journal_mode = WAL;
 PRAGMA synchronous = NORMAL;
 PRAGMA foreign_keys = ON;
+PRAGMA wal_autocheckpoint = 100;  -- aggressive: checkpoint every 100 WAL pages (~400KB)
 
 -- ============================================
 -- CORE MEMORY TABLES

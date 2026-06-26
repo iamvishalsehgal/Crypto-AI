@@ -435,7 +435,7 @@ def make_strategy(tech: TechnicalFeatures, ensemble: EnsembleVoter):
             return None
         window = data.iloc[max(0, idx - 499): idx + 1]
         try:
-            features = tech.compute_all(window).ffill().bfill().fillna(0)
+            features = tech.compute_all(window).ffill().fillna(0)
         except Exception:
             return None
         if features.empty or len(features) < 2:

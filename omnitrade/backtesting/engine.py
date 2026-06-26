@@ -71,9 +71,17 @@ class BacktestEngine:
         Starting portfolio value in quote currency (e.g. USDT).
     """
 
-    def __init__(self, settings: Settings, initial_balance: float = 10_000.0) -> None:
+    # Equity floor: prevents Monte Carlo paths from producing absurd VaR
+    # values (e.g. VaR95 < -100%). When mark-to-market equity drops below
+    # this fraction of initial balance, the position is force-liquidated.
+    EQUITY_FLOOR_RATIO: float = 0.05  # 5% of initial balance
+
+    def __init__(self, settings: Settings, initial_balance: float = 10_000.0,
+                 equity_floor_ratio: Optional[float] = None) -> None:
         self._settings = settings
         self._initial_balance = initial_balance
+        _floor_ratio = equity_floor_ratio if equity_floor_ratio is not None else self.EQUITY_FLOOR_RATIO
+        self._equity_floor = initial_balance * _floor_ratio
 
         self._transaction_fee: float = settings.backtesting.transaction_fee
         self._slippage: float = settings.backtesting.slippage
@@ -83,6 +91,7 @@ class BacktestEngine:
         self._position: float = 0.0          # signed: +long, -short
         self._entry_price: float = 0.0
         self._trades: List[Trade] = []
+        self._liquidated: bool = False       # set when equity floor hit
 
         logger.info(
             "BacktestEngine initialised (balance=%.2f, fee=%.4f, slippage=%.4f)",
@@ -130,11 +139,16 @@ class BacktestEngine:
         equity_values: List[float] = []
         equity_index: List = []
 
-        for i in range(len(data)):
-            price = float(data["close"].iloc[i])
+        # Pre-extract arrays to avoid pandas .iloc[] overhead in hot loop
+        close_arr = data["close"].values
+        index_arr = data.index.values
+        n_rows = len(close_arr)
+
+        for i in range(n_rows):
+            price = float(close_arr[i])
             if not np.isfinite(price) or price <= 0:
                 continue
-            timestamp = data.index[i]
+            timestamp = index_arr[i]
 
             # Ask strategy for a signal
             try:
@@ -143,11 +157,27 @@ class BacktestEngine:
                 logger.exception("Strategy raised at index %d; skipping", i)
                 signal = None
 
-            if signal is not None:
+            if signal is not None and not self._liquidated:
                 self._execute_trade(signal, price, timestamp)
 
             # Mark-to-market portfolio value
             mtm = self._balance + self._position * price
+
+            # Equity floor: force-liquidate if equity drops below 5% of
+            # initial balance. Real exchanges auto-liquidate — this mirrors
+            # that constraint.
+            if self._position != 0.0 and mtm < self._equity_floor:
+                self._liquidated = True
+                pnl = mtm - self._initial_balance
+                self._trades.append(Trade(
+                    timestamp=timestamp, side="sell", price=price,
+                    raw_price=price, amount=abs(self._position),
+                    fee=0.0, pnl=pnl,
+                    balance=self._equity_floor,
+                ))
+                self._position = 0.0
+                self._balance = self._equity_floor
+                mtm = self._equity_floor
             equity_values.append(mtm)
             equity_index.append(timestamp)
 
@@ -220,8 +250,9 @@ class BacktestEngine:
             logger.warning("Empty data provided to Monte Carlo; returning zero result")
             return self._empty_result()
 
-        # Normalise index to datetime
-        data_copy = data.copy(deep=True)
+        # Shallow copy — feature columns are read-only in Monte Carlo,
+        # only the close column is mutated per simulation
+        data_copy = data.copy(deep=False)
         if "timestamp" in data_copy.columns and not isinstance(data_copy.index, pd.DatetimeIndex):
             data_copy = data_copy.set_index("timestamp")
 
@@ -257,9 +288,13 @@ class BacktestEngine:
 
             equity_values: List[float] = []
 
-            for i in range(len(sim_data)):
-                price = float(sim_data["close"].iloc[i])
-                timestamp = sim_data.index[i]
+            sim_close_arr = sim_data["close"].values
+            sim_index_arr = sim_data.index.values
+            sim_n = len(sim_close_arr)
+
+            for i in range(sim_n):
+                price = float(sim_close_arr[i])
+                timestamp = sim_index_arr[i]
 
                 try:
                     signal = strategy_func(sim_data, i)
@@ -268,11 +303,29 @@ class BacktestEngine:
                         logger.warning("Strategy raised at index %d in Monte Carlo; suppressing further", i)
                     signal = None
 
-                if signal is not None:
+                if signal is not None and not self._liquidated:
                     self._execute_trade(signal, price, timestamp)
 
                 # Mark-to-market
                 mtm = self._balance + self._position * price
+
+                # Equity floor: force-liquidate if mark-to-market falls below
+                # 5% of initial balance. This prevents Monte Carlo paths from
+                # producing absurd VaR values (e.g. -150% return) when
+                # synthetic prices plummet.
+                if self._position != 0.0 and mtm < self._equity_floor:
+                    self._liquidated = True
+                    pnl = mtm - self._initial_balance
+                    self._trades.append(Trade(
+                        timestamp=timestamp, side="sell", price=price,
+                        raw_price=price, amount=abs(self._position),
+                        fee=0.0, pnl=pnl,
+                        balance=self._equity_floor,
+                    ))
+                    self._position = 0.0
+                    self._balance = self._equity_floor
+                    mtm = self._equity_floor
+
                 equity_values.append(mtm)
 
             equity_curve = pd.Series(equity_values, index=sim_data.index, name="equity")
@@ -643,7 +696,12 @@ class BacktestEngine:
             except (TypeError, ValueError):
                 periods_per_year = 365
             annualisation_factor = periods_per_year / max(n_periods, 1)
-            if total_return <= -1.0:
+            # Clamp: periods < 6 months produce absurd Calmar from compounding noise.
+            # Use raw (non-annualized) return/drawdown for short backtests.
+            min_periods_for_annual = periods_per_year / 2  # 6 months
+            if n_periods < min_periods_for_annual:
+                annualised_return = total_return  # Don't annualize short runs
+            elif total_return <= -1.0:
                 annualised_return = -1.0
             else:
                 annualised_return = (1.0 + total_return) ** annualisation_factor - 1.0
@@ -750,6 +808,7 @@ class BacktestEngine:
         self._position = 0.0
         self._entry_price = 0.0
         self._trades = []
+        self._liquidated = False
 
     def _empty_result(self) -> BacktestResult:
         """Return a zeroed-out result when no data is available."""

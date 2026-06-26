@@ -23,7 +23,7 @@ on:
           - "true"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   daily-pipeline:

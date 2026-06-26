@@ -121,7 +121,7 @@ def engineer_features(ohlcv: pd.DataFrame, label_threshold: float = 0.02, forwar
         # Drop last forward_days rows (NaN future return)
         features = features.iloc[:-forward_days]
 
-    features = features.ffill().bfill().fillna(0)
+    features = features.ffill().fillna(0)
     return features
 
 

@@ -70,6 +70,7 @@ class XGBoostTrader:
 
         self._is_fitted: bool = False
         self._feature_names: Optional[list[str]] = None
+        self._n_estimators: int = n_estimators
 
         logger.info(
             "XGBoostTrader initialised (n_estimators=%d, max_depth=%d, lr=%.2f)",
@@ -128,14 +129,34 @@ class XGBoostTrader:
             {k: round(v, 2) for k, v in class_weight.items()},
         )
 
-        self._model.fit(
-            X_train,
-            y_train_mapped,
-            sample_weight=sample_weight,
-            eval_set=[(X_val, y_val_mapped)],
-            verbose=False,
-            early_stopping_rounds=25,
-        )
+        fit_kwargs = {
+            "sample_weight": sample_weight,
+            "verbose": False,
+        }
+        try:
+            # xgboost < 2.1: early_stopping_rounds in fit()
+            self._model.fit(
+                X_train, y_train_mapped,
+                eval_set=[(X_val, y_val_mapped)],
+                early_stopping_rounds=25,
+                **fit_kwargs,
+            )
+        except TypeError:
+            # xgboost >= 2.1: use callback for early stopping
+            try:
+                from xgboost.callback import EarlyStopping
+                self._model.fit(
+                    X_train, y_train_mapped,
+                    eval_set=[(X_val, y_val_mapped)],
+                    callbacks=[EarlyStopping(rounds=25)],
+                    **fit_kwargs,
+                )
+            except Exception:
+                logger.warning(
+                    "XGBoost: early stopping unavailable — training without "
+                    "validation guard (overfitting risk). Model will use all "
+                    "%d estimators.", self._n_estimators)
+                self._model.fit(X_train, y_train_mapped, **fit_kwargs)
         self._is_fitted = True
 
         # Compute metrics on training and validation sets.

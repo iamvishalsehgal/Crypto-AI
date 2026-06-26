@@ -58,7 +58,11 @@ class TelegramNotifier:
         if self._running:
             return
         self._running = True
-        self._session = aiohttp.ClientSession()
+        import ssl
+        ssl_context = ssl.create_default_context()
+        self._session = aiohttp.ClientSession(
+            connector=aiohttp.TCPConnector(ssl=ssl_context),
+        )
         self._worker_task = asyncio.create_task(self._queue_worker())
         logger.info("Telegram notifier queue worker started.")
 
@@ -263,7 +267,11 @@ class TelegramNotifier:
 
         try:
             if self._session is None:
-                self._session = aiohttp.ClientSession()
+                import ssl
+        ssl_context = ssl.create_default_context()
+        self._session = aiohttp.ClientSession(
+            connector=aiohttp.TCPConnector(ssl=ssl_context),
+        )
             async with self._session.post(
                 self._base_url, json=payload, timeout=aiohttp.ClientTimeout(total=10)
             ) as resp:

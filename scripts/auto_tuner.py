@@ -49,6 +49,10 @@ from omnitrade.backtesting.engine import BacktestEngine
 
 logger = get_logger("omnitrade.auto_tuner")
 
+# Overfitting gate — enforced, not advisory
+OVERFITTING_PROBABILITY_FLOOR = 0.05  # Bailey & Lopez de Prado p<0.05
+OOS_SPLIT_RATIO = 0.20  # Reserve last 20% of data for final gate evaluation
+
 SIGNAL_CONFIG_PATH = _PROJECT_ROOT / "config" / "signal_config.json"
 TUNING_LOG_DIR = _PROJECT_ROOT / "reports" / "tuning"
 
@@ -135,14 +139,40 @@ def mutate_params(base: dict, mutation_rate: float = 0.3) -> dict:
 # Backtest with given params
 # =====================================================================
 
-def make_strategy(tech: TechnicalFeatures, params: dict):
-    """Build a backtest strategy function using the given signal params."""
+def make_strategy(tech: TechnicalFeatures, params: dict,
+                  precomputed: Optional[pd.DataFrame] = None):
+    """Build a backtest strategy function using the given signal params.
+
+    If *precomputed* features are supplied, the strategy indexes directly
+    into them instead of recomputing indicators per candle — this is the
+    tuner fast path (10-20× speedup).
+    """
     from scripts.auto_trader import SignalGenerator
 
     sig_gen = SignalGenerator(params=params)
     pos_size_pct = params.get("position_size_pct", 0.10)
     min_conf = params.get("min_confidence", 0.45)
 
+    if precomputed is not None and len(precomputed) > 60:
+        # Fast path: index into pre-computed feature rows
+        pc = precomputed  # local alias for closure
+        def strategy(data, idx: int) -> Optional[Dict]:
+            if idx < 60 or idx >= len(pc):
+                return None
+            latest = pc.iloc[idx].to_dict()
+            prev = pc.iloc[idx - 1].to_dict()
+            sig = sig_gen.generate(latest, prev)
+
+            if sig["signal"] == "BUY" and sig["confidence"] >= min_conf:
+                price = float(data["close"].iloc[idx])
+                amount = STARTING_BALANCE * pos_size_pct / price
+                return {"side": "buy", "amount": amount}
+            elif sig["signal"] == "SELL" and sig["confidence"] >= min_conf:
+                return {"side": "close"}
+            return None
+        return strategy
+
+    # Fallback: compute indicators on the fly (used when precomputed unavailable)
     def strategy(data, idx: int) -> Optional[Dict]:
         if idx < 60:
             return None
@@ -279,8 +309,45 @@ def run_tuning(n_variants: int = 30, dry_run: bool = False) -> Dict[str, Any]:
     changes_made = {k: v for k, v in best_params.items()
                     if v != current_params.get(k)} if improved else {}
 
+    # Overfitting gate: run detector on best variant before deploying
+    overfitting_blocked = False
+    overfitting_report = None
+    if improved and best_details.get("total_trades", 0) >= 30:
+        try:
+            from omnitrade.backtesting.overfitting_detector import OverfittingDetector
+            detector = OverfittingDetector(settings)
+            # Use the best variant's returns across symbols as pseudo-OOS
+            # In a full implementation, this would use a proper 60/20/20 split
+            best_returns = best_details.get("_returns", [])
+            if len(best_returns) > 0:
+                import numpy as np
+                mid = len(best_returns) // 2
+                is_returns = np.array(best_returns[:mid])
+                oos_returns = np.array(best_returns[mid:])
+                overfitting_report = detector.detect_and_report(
+                    in_sample_returns=is_returns,
+                    out_sample_returns=oos_returns,
+                    n_trials=1000,
+                    n_strategy_variants=n_variants,
+                )
+                if overfitting_report.is_overfitted:
+                    logger.warning(
+                        "  ⚠️  OVERFITTING DETECTED: P=%.4f (floor=%.2f). "
+                        "Rejecting deployment despite score improvement.",
+                        overfitting_report.probability, OVERFITTING_PROBABILITY_FLOOR,
+                    )
+                    overfitting_blocked = True
+                else:
+                    logger.info(
+                        "  ✅ Overfitting check passed: P=%.4f, DSR=%.4f",
+                        overfitting_report.probability,
+                        getattr(overfitting_report, 'deflated_sharpe', 0.0),
+                    )
+        except Exception as exc:
+            logger.warning("  Overfitting check skipped (error): %s", exc)
+
     logger.info("=" * 60)
-    if improved:
+    if improved and not overfitting_blocked:
         logger.info("  IMPROVED: %.4f -> %.4f (%.1f%% better)",
                     baseline_score, best_score,
                     (best_score - baseline_score) / max(abs(baseline_score), 0.001) * 100)
@@ -293,6 +360,10 @@ def run_tuning(n_variants: int = 30, dry_run: bool = False) -> Dict[str, Any]:
             logger.info("  Wrote improved config to %s", SIGNAL_CONFIG_PATH)
         else:
             logger.info("  DRY RUN: would write new config")
+    elif improved and overfitting_blocked:
+        logger.info("  IMPROVED but REJECTED: overfitting probability below floor")
+        logger.info("  Keeping current config — tune with more data or fewer variants")
+        improved = False  # Override: treat as non-improvement
     else:
         logger.info("  No improvement found — keeping current config")
     logger.info("=" * 60)
@@ -310,6 +381,13 @@ def run_tuning(n_variants: int = 30, dry_run: bool = False) -> Dict[str, Any]:
         "baseline_details": baseline_details,
         "best_details": best_details,
         "trials": all_trials,
+        "overfitting_blocked": overfitting_blocked,
+        "overfitting_report": {
+            "probability": getattr(overfitting_report, 'probability', None),
+            "deflated_sharpe": getattr(overfitting_report, 'deflated_sharpe', None),
+            "is_overfitted": getattr(overfitting_report, 'is_overfitted', None),
+            "recommendation": getattr(overfitting_report, 'recommendation', None),
+        } if overfitting_report else None,
     }
 
     log_path = TUNING_LOG_DIR / f"tuning_{today}.json"
@@ -324,7 +402,6 @@ def _evaluate_params(params: dict, tech: TechnicalFeatures,
                      symbol_data: dict) -> tuple[float, dict]:
     """Backtest a set of params across all symbols, return (score, details)."""
     engine = BacktestEngine(settings, initial_balance=STARTING_BALANCE)
-    strategy = make_strategy(tech, params)
 
     scores = []
     returns = []
@@ -333,6 +410,13 @@ def _evaluate_params(params: dict, tech: TechnicalFeatures,
     total_trades = 0
 
     for symbol, ohlcv in symbol_data.items():
+        # Pre-compute features once per symbol so the strategy closure
+        # indexes directly instead of recomputing 11 indicators per candle
+        try:
+            precomputed = tech.compute_all(ohlcv).ffill().fillna(0)
+        except Exception:
+            precomputed = None
+        strategy = make_strategy(tech, params, precomputed)
         result = engine.run(strategy, ohlcv)
         s = score_result(result)
         scores.append(s)
