@@ -1,6 +1,6 @@
 {
-  "last_updated": "2026-06-27T08:13:14.640321+00:00",
-  "cycle": 5,
+  "last_updated": "2026-06-27T09:13:48.616568+00:00",
+  "cycle": 3,
   "mode": "paper",
   "portfolio": {
     "balance_usd": 21000.0,
@@ -32,8 +32,8 @@
       }
     },
     "safety_status": {
-      "halted": false,
-      "halt_reason": "",
+      "halted": true,
+      "halt_reason": "Daily drawdown: 0.5238095238095238",
       "daily_fees": 0.0,
       "daily_fee_cap": 50.0,
       "daily_trades": 0,
@@ -59,13 +59,33 @@
   "last_signals": {
     "BTC/USDT": {
       "symbol": "BTC/USDT",
-      "signal": "PAUSED",
-      "reason": "circuit breaker open"
+      "signal": "HALTED",
+      "reason": "Daily drawdown: 0.5238095238095238"
     },
     "ETH/USDT": {
       "symbol": "ETH/USDT",
-      "signal": "PAUSED",
-      "reason": "circuit breaker open"
+      "signal": "HALTED",
+      "reason": "Daily drawdown: 0.5238095238095238"
+    },
+    "stock:AAPL": {
+      "symbol": "AAPL",
+      "signal": "HALTED",
+      "reason": "Daily drawdown: 0.5238095238095238"
+    },
+    "stock:TSLA": {
+      "symbol": "TSLA",
+      "signal": "HALTED",
+      "reason": "Daily drawdown: 0.5238095238095238"
+    },
+    "stock:SPY": {
+      "symbol": "SPY",
+      "signal": "HALTED",
+      "reason": "Daily drawdown: 0.5238095238095238"
+    },
+    "bet:all": {
+      "sport": "all",
+      "signal": "HALTED",
+      "reason": "Daily drawdown: 0.5238095238095238"
     }
   }
 }
