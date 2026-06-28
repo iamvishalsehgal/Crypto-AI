@@ -1,0 +1,40 @@
+{
+  "timestamp": "2026-06-13T222727",
+  "success": false,
+  "iterations_run": 1,
+  "final_certification": {
+    "iteration": 1,
+    "timestamp": "2026-06-13T22:27:27.868624+00:00",
+    "certified": false,
+    "gates": {
+      "G1: Min Trades": {
+        "threshold": 50,
+        "actual": 25,
+        "pass": false,
+        "detail": "Insufficient trades (need 50+)"
+      },
+      "G2: Min Sharpe": {
+        "threshold": 0.5,
+        "actual": 0.12,
+        "pass": false,
+        "detail": "Sharpe too low (need 0.50+)"
+      }
+    },
+    "gates_passed": 2,
+    "total_gates": 9,
+    "diagnosis": {
+      "root_cause": "insufficient_data",
+      "recommended_action": "collect_data",
+      "severity": "critical",
+      "details": [
+        "Only 25 trades \u2014 need 50+ for statistical significance",
+        "Sharpe 0.12 \u2014 need 0.50+"
+      ]
+    }
+  },
+  "max_iterations": 1,
+  "symbols": [
+    "BTC/USDT",
+    "ETH/USDT"
+  ]
+}
