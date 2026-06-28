@@ -1,5 +1,5 @@
 {
-  "last_updated": "2026-06-28T15:41:53.137596+00:00",
+  "last_updated": "2026-06-28T16:04:16.837131+00:00",
   "cycle": 3,
   "mode": "paper",
   "portfolio": {
@@ -33,7 +33,7 @@
     },
     "safety_status": {
       "halted": true,
-      "halt_reason": "Equity drawdown: 0.5238095238095238",
+      "halt_reason": "Daily drawdown: 0.5238095238095238",
       "daily_fees": 0.0,
       "daily_fee_cap": 50.0,
       "daily_trades": 0,
@@ -60,32 +60,32 @@
     "BTC/USDT": {
       "symbol": "BTC/USDT",
       "signal": "HALTED",
-      "reason": "Equity drawdown: 0.5238095238095238"
+      "reason": "Daily drawdown: 0.5238095238095238"
     },
     "ETH/USDT": {
       "symbol": "ETH/USDT",
       "signal": "HALTED",
-      "reason": "Equity drawdown: 0.5238095238095238"
+      "reason": "Daily drawdown: 0.5238095238095238"
     },
     "stock:AAPL": {
       "symbol": "AAPL",
       "signal": "HALTED",
-      "reason": "Equity drawdown: 0.5238095238095238"
+      "reason": "Daily drawdown: 0.5238095238095238"
     },
     "stock:TSLA": {
       "symbol": "TSLA",
       "signal": "HALTED",
-      "reason": "Equity drawdown: 0.5238095238095238"
+      "reason": "Daily drawdown: 0.5238095238095238"
     },
     "stock:SPY": {
       "symbol": "SPY",
       "signal": "HALTED",
-      "reason": "Equity drawdown: 0.5238095238095238"
+      "reason": "Daily drawdown: 0.5238095238095238"
     },
     "bet:all": {
       "sport": "all",
       "signal": "HALTED",
-      "reason": "Equity drawdown: 0.5238095238095238"
+      "reason": "Daily drawdown: 0.5238095238095238"
     }
   }
 }
