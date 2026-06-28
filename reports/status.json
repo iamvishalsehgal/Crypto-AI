@@ -1,13 +1,13 @@
 {
-  "last_updated": "2026-06-28T16:06:48.249669+00:00",
+  "last_updated": "2026-06-28T16:10:40.920440+00:00",
   "cycle": 2,
   "mode": "paper",
   "portfolio": {
-    "balance_usd": 21000.0,
-    "equity": 21000.0,
-    "return_pct": 0.0,
-    "open_positions": 0,
-    "unrealized_pnl": 0,
+    "balance_usd": 20998.0,
+    "equity": 20998.0,
+    "return_pct": -0.01,
+    "open_positions": 2,
+    "unrealized_pnl": 0.0,
     "lanes": {
       "crypto": {
         "USDT": {
@@ -18,9 +18,14 @@
       },
       "stock": {
         "USD": {
-          "free": 10000.0,
+          "free": 8000.1,
           "used": 0.0,
-          "total": 10000.0
+          "total": 8000.1
+        },
+        "SPY": {
+          "free": 2.7403029203498264,
+          "used": 0.0,
+          "total": 2.7403029203498264
         }
       },
       "bet": {
@@ -32,8 +37,8 @@
       }
     },
     "safety_status": {
-      "halted": true,
-      "halt_reason": "Daily drawdown: 0.5238095238095238",
+      "halted": false,
+      "halt_reason": "",
       "daily_fees": 0.0,
       "daily_fee_cap": 50.0,
       "daily_trades": 0,
@@ -42,12 +47,29 @@
       "peak_equity": 21000.0,
       "last_trade_times": {}
     },
-    "positions": []
+    "positions": [
+      {
+        "symbol": "SPY",
+        "side": "long",
+        "asset_type": "stock",
+        "entry": 729.0800170898438,
+        "current": 729.0800170898438,
+        "pnl": 0.0
+      },
+      {
+        "symbol": "SPY",
+        "side": "long",
+        "asset_type": "stock",
+        "entry": 729.0800170898438,
+        "current": 729.0800170898438,
+        "pnl": 0.0
+      }
+    ]
   },
   "pnl_summary": {
-    "total_trades": 0,
+    "total_trades": 2,
     "closed_trades": 0,
-    "open_trades": 0,
+    "open_trades": 2,
     "total_pnl": 0,
     "win_rate_pct": 0.0,
     "avg_win": 0,
@@ -58,34 +80,89 @@
   },
   "last_signals": {
     "BTC/USDT": {
+      "signal": "SELL",
+      "confidence": 0.48,
+      "buy_score": 0.25,
+      "sell_score": 0.48,
+      "reasons": [
+        "RSI overbought (88.4)",
+        "Stoch overbought (K=83)"
+      ],
+      "indicators": {
+        "rsi": 88.43,
+        "macd_hist": 153.0876,
+        "bb_pct": 0.7658,
+        "stoch_k": 83.3,
+        "adx": 52.3
+      },
       "symbol": "BTC/USDT",
-      "signal": "HALTED",
-      "reason": "Daily drawdown: 0.5238095238095238"
+      "price": 62685.6,
+      "timestamp": "2026-06-28T16:10:31.425363+00:00",
+      "trade_rejected": "Naked short: need 0.015961 BTC, have 0.000000"
     },
     "ETH/USDT": {
+      "signal": "HOLD",
+      "confidence": 0.25,
+      "buy_score": 0.25,
+      "sell_score": 0.1,
+      "reasons": [
+        "No strong confluence"
+      ],
+      "indicators": {
+        "rsi": 61.6,
+        "macd_hist": 2.5761,
+        "bb_pct": 0.6722,
+        "stoch_k": 40.1,
+        "adx": 38.7
+      },
       "symbol": "ETH/USDT",
-      "signal": "HALTED",
-      "reason": "Daily drawdown: 0.5238095238095238"
+      "price": 1630.19,
+      "timestamp": "2026-06-28T16:10:33.760772+00:00"
     },
     "stock:AAPL": {
       "symbol": "AAPL",
-      "signal": "HALTED",
-      "reason": "Daily drawdown: 0.5238095238095238"
+      "signal": "HOLD",
+      "confidence": 0.2,
+      "price": 281.2,
+      "timestamp": "2026-06-28T16:10:39.818825+00:00",
+      "asset_type": "stock"
     },
     "stock:TSLA": {
       "symbol": "TSLA",
-      "signal": "HALTED",
-      "reason": "Daily drawdown: 0.5238095238095238"
+      "signal": "HOLD",
+      "confidence": 0.2,
+      "price": 379.19,
+      "timestamp": "2026-06-28T16:10:40.188137+00:00",
+      "asset_type": "stock"
     },
     "stock:SPY": {
       "symbol": "SPY",
-      "signal": "HALTED",
-      "reason": "Daily drawdown: 0.5238095238095238"
+      "signal": "BUY",
+      "confidence": 0.5,
+      "price": 729.08,
+      "timestamp": "2026-06-28T16:10:40.587847+00:00",
+      "asset_type": "stock",
+      "trade": {
+        "order_id": "c07a72a5-cda",
+        "filled": 1.3714544035799345,
+        "price": 729.0800170898438,
+        "fee": 0.9999000000000001
+      }
     },
-    "bet:all": {
-      "sport": "all",
-      "signal": "HALTED",
-      "reason": "Daily drawdown: 0.5238095238095238"
+    "bet:soccer_epl": {
+      "sport": "soccer_epl",
+      "signal": "SKIP",
+      "reason": "no odds data"
+    },
+    "bet:basketball_nba": {
+      "sport": "basketball_nba",
+      "signal": "SKIP",
+      "reason": "no odds data"
+    },
+    "bet:americanfootball_nfl": {
+      "sport": "americanfootball_nfl",
+      "signal": "SKIP",
+      "reason": "no odds data"
     }
   }
 }
