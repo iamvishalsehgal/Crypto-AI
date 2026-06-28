@@ -19,6 +19,9 @@ from omnitrade.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
+# Named constant per Constitutional AI framework — non-negotiable
+MAX_CORRELATION: float = 0.85  # Pearson r threshold for position correlation
+
 
 @dataclass
 class TradeValidation:
@@ -438,6 +441,84 @@ class RiskManager:
             return True
         return False
 
+    def check_correlation(
+        self,
+        proposed_symbol: str,
+        existing_positions: List[Dict],
+        recent_prices: Dict[str, List[float]],
+        min_samples: int = 20,
+    ) -> Tuple[bool, float]:
+        """Check Pearson correlation between proposed symbol and open positions.
+
+        Args:
+            proposed_symbol: Symbol being considered for trade (e.g. ``"ETH/USDT"``).
+            existing_positions: Currently open positions from ``PortfolioState``.
+            recent_prices: Mapping of ``symbol → list[close_price]`` with at least
+                *min_samples* entries for each symbol.
+            min_samples: Minimum price points required to compute a reliable
+                correlation (default 20).
+
+        Returns:
+            ``(blocked, max_correlation)`` — *blocked* is ``True`` if any
+            existing position has ``|r| > MAX_CORRELATION`` with the proposed
+            symbol. *max_correlation* is the highest absolute Pearson r found.
+        """
+        proposed_series = recent_prices.get(proposed_symbol)
+        if proposed_series is None or len(proposed_series) < min_samples:
+            logger.debug(
+                "Correlation check skipped for %s — insufficient price data (%d/%d)",
+                proposed_symbol,
+                len(proposed_series) if proposed_series else 0,
+                min_samples,
+            )
+            return False, 0.0
+
+        proposed_arr = np.array(proposed_series[-min_samples:], dtype=float)
+        # Compute percentage returns for stationarity
+        proposed_returns = np.diff(proposed_arr) / np.maximum(proposed_arr[:-1], 1e-10)
+
+        max_abs_r = 0.0
+        blocking_symbol = ""
+
+        for pos in existing_positions:
+            pos_symbol = pos.get("symbol", "")
+            if pos_symbol == proposed_symbol:
+                continue  # same-symbol check handled by concentration gate
+
+            pos_series = recent_prices.get(pos_symbol)
+            if pos_series is None or len(pos_series) < min_samples:
+                continue
+
+            pos_arr = np.array(pos_series[-min_samples:], dtype=float)
+            pos_returns = np.diff(pos_arr) / np.maximum(pos_arr[:-1], 1e-10)
+
+            # Align lengths (defensive)
+            n = min(len(proposed_returns), len(pos_returns))
+            if n < min_samples:
+                continue
+
+            r = np.corrcoef(proposed_returns[:n], pos_returns[:n])[0, 1]
+            abs_r = abs(r)
+
+            if abs_r > max_abs_r:
+                max_abs_r = abs_r
+                blocking_symbol = pos_symbol
+
+        blocked = max_abs_r > MAX_CORRELATION
+        if blocked:
+            logger.warning(
+                "CORRELATION BLOCK: %s r=%.3f with existing %s (threshold %.2f). "
+                "Rejecting trade to avoid concentration risk.",
+                proposed_symbol, max_abs_r, blocking_symbol, MAX_CORRELATION,
+            )
+        elif max_abs_r > 0.5:
+            logger.debug(
+                "Correlation elevated but acceptable: %s r=%.3f with %s",
+                proposed_symbol, max_abs_r, blocking_symbol,
+            )
+
+        return blocked, max_abs_r
+
     def check_max_trades(self, current_open_trades: int) -> bool:
         """Return ``True`` if a new trade can be opened."""
         return current_open_trades < self.max_open_trades
@@ -450,6 +531,7 @@ class RiskManager:
         self,
         signal: Dict,
         portfolio_state: PortfolioState,
+        recent_prices: Optional[Dict[str, List[float]]] = None,
     ) -> TradeValidation:
         """Validate a proposed trade signal against all risk rules.
 
@@ -457,6 +539,8 @@ class RiskManager:
             signal: Dict with at least ``side`` (``"buy"``/``"sell"``),
                 ``symbol``, and ``amount`` keys.
             portfolio_state: Current portfolio snapshot.
+            recent_prices: Optional ``{symbol: [close_price, ...]}`` for
+                correlation checking. Skips correlation gate if ``None``.
 
         Returns:
             :class:`TradeValidation` with the decision and reasoning.
@@ -518,6 +602,25 @@ class RiskManager:
         if existing:
             risk_score = min(risk_score + 0.3, 1.0)
             logger.warning("Already have open position in %s, increasing risk score", symbol)
+
+        # 5b. Correlation filter — reject if |r| > MAX_CORRELATION with any
+        #     existing position (Constitutional AI framework: non-negotiable)
+        if recent_prices and portfolio_state.open_positions and symbol:
+            blocked, max_r = self.check_correlation(
+                proposed_symbol=symbol,
+                existing_positions=portfolio_state.open_positions,
+                recent_prices=recent_prices,
+            )
+            if blocked:
+                return TradeValidation(
+                    approved=False,
+                    adjusted_size=0.0,
+                    reason=(
+                        f"Correlation block: {symbol} r={max_r:.3f} with "
+                        f"existing position (threshold {MAX_CORRELATION})"
+                    ),
+                    risk_score=1.0,
+                )
 
         # 6. Sector concentration — >2 positions in same asset class = correlated risk
         asset_type = signal.get("asset_type", "")
