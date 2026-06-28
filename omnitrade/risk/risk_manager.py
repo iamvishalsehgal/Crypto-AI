@@ -492,9 +492,10 @@ class RiskManager:
             pos_arr = np.array(pos_series[-min_samples:], dtype=float)
             pos_returns = np.diff(pos_arr) / np.maximum(pos_arr[:-1], 1e-10)
 
-            # Align lengths (defensive)
+            # Align lengths (defensive). Returns are one shorter than
+            # prices due to np.diff — require at least min_samples-1 points.
             n = min(len(proposed_returns), len(pos_returns))
-            if n < min_samples:
+            if n < min_samples - 1:
                 continue
 
             r = np.corrcoef(proposed_returns[:n], pos_returns[:n])[0, 1]
