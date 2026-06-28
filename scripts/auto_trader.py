@@ -915,7 +915,10 @@ class AutoTrader:
             balance = self.executor.get_balance()
             usdt = balance.get("USDT", {}).get("total", 0)
             positions = self.executor.get_positions()
-            equity = usdt + sum(p.get("unrealized_pnl", 0) for p in positions)
+            # Use unified equity across all lanes so SafetyGuard drawdown
+            # check matches the peak it was seeded with at init (#bugfix)
+            equity = self.router.get_unified_balance().get(
+                "total_usd_equivalent", usdt)
             trade_size = self.risk.calculate_position_size(usdt)
 
             # ── SAFETY GATE ──
