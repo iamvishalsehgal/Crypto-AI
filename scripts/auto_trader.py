@@ -677,8 +677,10 @@ class AutoTrader:
         self.pnl = PnLTracker(initial_balance=initial_equity)
         self.circuit = CircuitBreaker(threshold=5, cooldown=300)
 
-        # Reset daily counters
-        self.risk.reset_daily(initial_equity)
+        # Reset daily counters. Seed peak at 0 — each lane's first trade
+        # will auto-seed the intraday peak via track_equity(). Using unified
+        # balance causes false-positive 52% drawdown halts.
+        self.risk.reset_daily(0.0)
         self.safety.update_equity_peak(initial_equity)
 
         logger.info(
