@@ -268,19 +268,19 @@ class TelegramNotifier:
         try:
             if self._session is None:
                 import ssl
-        ssl_context = ssl.create_default_context()
-        self._session = aiohttp.ClientSession(
-            connector=aiohttp.TCPConnector(ssl=ssl_context),
-        )
+                ssl_context = ssl.create_default_context()
+                self._session = aiohttp.ClientSession(
+                    connector=aiohttp.TCPConnector(ssl=ssl_context),
+                )
             async with self._session.post(
                 self._base_url, json=payload, timeout=aiohttp.ClientTimeout(total=10)
             ) as resp:
-                    data = await resp.json(content_type=None)
-                    if data.get("ok"):
-                        self._send_times.append(time.monotonic())
-                        return True
-                    logger.error("Telegram API error: %s", data.get("description", data))
-                    return False
+                data = await resp.json(content_type=None)
+                if data.get("ok"):
+                    self._send_times.append(time.monotonic())
+                    return True
+                logger.error("Telegram API error: %s", data.get("description", data))
+                return False
         except (asyncio.TimeoutError, ValueError) as exc:
             logger.error("Telegram send failed: %s", exc)
             return False

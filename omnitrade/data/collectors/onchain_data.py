@@ -8,6 +8,7 @@ and Glassnode-style HTTP APIs using async I/O.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Any, Dict, List, Optional
 
