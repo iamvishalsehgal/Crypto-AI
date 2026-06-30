@@ -41,7 +41,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
 
       - name: System health check
         run: |
@@ -139,5 +139,6 @@ jobs:
             echo "No changes"
           else
             git commit -m "bot: weekly maintenance — $(date -u '+%Y-%m-%d %H:%M UTC')"
+            git pull --rebase origin master || true
             git push origin master
           fi
