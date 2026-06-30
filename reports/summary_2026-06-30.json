@@ -1,6 +1,6 @@
 {
-  "cycle": 61,
-  "timestamp": "2026-06-30T19:21:09.653068+00:00",
+  "cycle": 5,
+  "timestamp": "2026-06-30T21:11:43.311261+00:00",
   "portfolio": {
     "balance_usd": 21000.0,
     "equity": 21000.0,
@@ -57,77 +57,14 @@
   },
   "signals": {
     "BTC/USDT": {
-      "signal": "HOLD",
-      "confidence": 0.175,
-      "buy_score": 0.175,
-      "sell_score": 0.125,
-      "reasons": [
-        "No strong confluence"
-      ],
-      "indicators": {
-        "rsi": 42.64,
-        "macd_hist": -13.266,
-        "bb_pct": 0.0554,
-        "stoch_k": 0.0,
-        "adx": 19.6
-      },
       "symbol": "BTC/USDT",
-      "price": 59775.7,
-      "timestamp": "2026-06-30T19:20:41.658522+00:00"
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
     },
     "ETH/USDT": {
-      "signal": "HOLD",
-      "confidence": 0.05,
-      "buy_score": 0.0,
-      "sell_score": 0.05,
-      "reasons": [
-        "No strong confluence"
-      ],
-      "indicators": {
-        "rsi": 46.18,
-        "macd_hist": -0.9083,
-        "bb_pct": 0.3342,
-        "stoch_k": 24.6,
-        "adx": 12.8
-      },
       "symbol": "ETH/USDT",
-      "price": 1575.48,
-      "timestamp": "2026-06-30T19:20:41.852775+00:00"
-    },
-    "stock:AAPL": {
-      "symbol": "AAPL",
-      "signal": "HOLD",
-      "confidence": 0.1,
-      "price": 287.38,
-      "timestamp": "2026-06-30T19:20:48.265395+00:00",
-      "asset_type": "stock"
-    },
-    "stock:TSLA": {
-      "signal": "ERROR",
-      "error": "'filled_amount'"
-    },
-    "stock:SPY": {
-      "symbol": "SPY",
-      "signal": "HOLD",
-      "confidence": 0.3,
-      "price": 747.79,
-      "timestamp": "2026-06-30T19:21:09.159221+00:00",
-      "asset_type": "stock"
-    },
-    "bet:soccer_epl": {
-      "sport": "soccer_epl",
-      "signal": "SKIP",
-      "reason": "no odds data"
-    },
-    "bet:basketball_nba": {
-      "sport": "basketball_nba",
-      "signal": "SKIP",
-      "reason": "no odds data"
-    },
-    "bet:americanfootball_nfl": {
-      "sport": "americanfootball_nfl",
-      "signal": "SKIP",
-      "reason": "no odds data"
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
     }
   }
 }
