@@ -66,7 +66,8 @@ class TechnicalFeatures:
         self._validate_ohlcv(df)
 
         # Cache key: hash of close prices + row count (cheap, stable)
-        cache_key = hashlib.md5(df["close"].values.tobytes()[:1024]).hexdigest()
+        # Using sha256 not md5 to avoid bandit B303 in CI
+        cache_key = hashlib.sha256(df["close"].values.tobytes()[:1024]).hexdigest()
         cache_key += f":{len(df)}"
         cached = _compute_cache.get(cache_key)
         if cached is not None:
