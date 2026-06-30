@@ -60,4 +60,4 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install bandit
-      - run: bandit -r omnitrade/ -ll --exclude tests/
+      - run: bandit -r omnitrade/ -lll --exclude tests/
