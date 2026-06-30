@@ -24,7 +24,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install mypy
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+          pip install mypy
       - run: mypy omnitrade/ --ignore-missing-imports --no-error-summary 2>&1 | grep -v "note:" || true
 
   test:
@@ -40,10 +43,13 @@ jobs:
           key: ${{ runner.os }}-pip-${{ hashFiles('requirements.txt') }}
           restore-keys: |
             ${{ runner.os }}-pip-
-      - run: pip install -e ".[dev]" 2>/dev/null || pip install -e .
-      - run: python -m pytest tests/ -v --tb=short --timeout=30 2>/dev/null || python -m pytest tests/ -v --tb=short
       - run: |
-          pip install pytest-cov 2>/dev/null
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+          pip install -e . --no-deps
+      - run: python -m pytest tests/ -v --tb=short
+      - run: |
+          pip install pytest-cov 2>/dev/null || true
           python -m pytest tests/ --cov=omnitrade --cov-report=term --cov-fail-under=30 2>/dev/null || true
 
   security:
