@@ -21,8 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 from omnitrade.config.settings import Settings, settings as _default_settings
 from omnitrade.utils.logger import get_logger

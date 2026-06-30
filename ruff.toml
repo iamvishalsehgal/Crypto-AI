@@ -1,0 +1,6 @@
+[lint]
+# Script entry points use sys.path.insert() before imports — intentional
+ignore = ["E402"]
+
+[lint.per-file-ignores]
+"scripts/*.py" = ["E402"]
