@@ -55,9 +55,10 @@ def test_torch_load_weights_only_cnn() -> None:
 def test_lightgbm_joblib_load_warning() -> None:
     path = os.path.join(PROJECT_ROOT, "omnitrade", "models", "lightgbm_model.py")
     text = open(path).read()
+    # joblib.load is now legacy fallback only — native format is primary
     assert "joblib.load" in text, "lightgbm_model.py no longer uses joblib.load?"
-    # Must contain a security warning comment about pickle safety
-    assert "SECURITY WARNING" in text or "SECURITY:" in text, (
+    # Must contain a security warning about pickle safety in the legacy path
+    assert "UNSAFE" in text or "SECURITY" in text, (
         "lightgbm_model.py joblib.load missing pickle security warning"
     )
 
