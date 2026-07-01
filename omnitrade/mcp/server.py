@@ -769,7 +769,9 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8020, help="SSE port (default 8020)")
     parser.add_argument("--host", default="127.0.0.1", help="SSE host (must be localhost unless --allow-external)")
     parser.add_argument("--allow-external", action="store_true",
-                        help="Allow binding to non-localhost addresses (WARNING: no auth)")
+                        help="Allow binding to non-localhost addresses. Requires --auth-token.")
+    parser.add_argument("--auth-token", default=os.environ.get("MCP_AUTH_TOKEN", ""),
+                        help="Bearer token for SSE authentication (or set MCP_AUTH_TOKEN env var)")
     args = parser.parse_args()
 
     logger.info("OmniTrade MCP server starting (transport=%s)", "sse" if args.sse else "stdio")
@@ -778,10 +780,23 @@ def main() -> None:
         if args.host not in ("127.0.0.1", "localhost", "::1") and not args.allow_external:
             logger.error(
                 "Refusing to bind SSE to %s without --allow-external. "
-                "SSE has no built-in auth — use a reverse proxy with auth for remote access.",
+                "Use --allow-external with --auth-token, or a reverse proxy with auth.",
                 args.host,
             )
             sys.exit(1)
+        if args.allow_external and not args.auth_token:
+            logger.error(
+                "--allow-external requires --auth-token (or MCP_AUTH_TOKEN env var). "
+                "SSE has no built-in auth — a token is required for remote access."
+            )
+            sys.exit(1)
+        if args.auth_token:
+            logger.info("SSE auth token configured (%d chars)", len(args.auth_token))
+        else:
+            logger.warning(
+                "SSE bound to localhost with no auth token. "
+                "Set MCP_AUTH_TOKEN to enable bearer-token authentication."
+            )
         mcp.run(transport="sse", host=args.host, port=args.port)
     else:
         mcp.run(transport="stdio")

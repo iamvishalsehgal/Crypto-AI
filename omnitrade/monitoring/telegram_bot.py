@@ -266,7 +266,7 @@ class TelegramNotifier:
         }
 
         try:
-            if self._session is None:
+            if self._session is None or self._session.closed:
                 import ssl
                 ssl_context = ssl.create_default_context()
                 self._session = aiohttp.ClientSession(

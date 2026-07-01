@@ -229,6 +229,10 @@ class PPOAgent:
         # Save final model.
         final_path = self._model_dir / "ppo_final"
         self.model.save(str(final_path))
+        # SECURITY: VecNormalize.save uses cloudpickle internally and can
+        # execute arbitrary code on deserialization. Only load vec_normalize.pkl
+        # from trusted, hardcoded paths (models/saved/). Never load from
+        # user-supplied or network-sourced files.
         self._env.save(str(self._model_dir / "vec_normalize.pkl"))
 
         logger.info("PPO training complete. Final model saved to %s", final_path)
