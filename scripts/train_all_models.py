@@ -73,7 +73,7 @@ def engineer_features(ohlcv: pd.DataFrame) -> pd.DataFrame:
         features["signal"] = labels
         features = features.iloc[:-1]
 
-    features = features.ffill().bfill().fillna(0)
+    features = features.ffill().fillna(0)  # ffill only — bfill leaks future data (look-ahead bias)
     return features
 
 
@@ -179,7 +179,7 @@ def train_stock_models() -> Dict[str, Tuple[Any, Dict]]:
                 features.loc[future_return < -0.0015, "signal"] = -1
                 features = features.iloc[:-1]
 
-            features = features.ffill().bfill().fillna(0)
+            features = features.ffill().fillna(0)  # ffill only — bfill leaks future data (look-ahead bias)
             all_features.append(features)
             logger.info("%s: %d rows x %d cols", ticker, len(features), len(features.columns))
 
@@ -190,7 +190,12 @@ def train_stock_models() -> Dict[str, Tuple[Any, Dict]]:
         logger.warning("No stock features generated")
         return results
 
-    combined = pd.concat(all_features, ignore_index=True)
+    combined = pd.concat(all_features, ignore_index=False)
+    # Sort chronologically — prevents cross-symbol temporal leakage
+    if isinstance(combined.index, pd.DatetimeIndex):
+        combined = combined.sort_index()
+    elif 'timestamp' in combined.columns:
+        combined = combined.sort_values('timestamp')
     feature_cols = _numeric_feature_cols(combined)
     labels = combined["signal"].values
 
@@ -231,7 +236,12 @@ def train_betting_models() -> Dict[str, Tuple[Any, Dict]]:
                 logger.warning("Betting data collection failed for %s: %s", sport, exc)
 
         if all_features:
-            combined = pd.concat(all_features, ignore_index=True)
+            combined = pd.concat(all_features, ignore_index=False)
+            # Sort chronologically — prevents cross-symbol temporal leakage
+            if isinstance(combined.index, pd.DatetimeIndex):
+                combined = combined.sort_index()
+            elif 'timestamp' in combined.columns:
+                combined = combined.sort_values('timestamp')
             feature_cols = [
                 c for c in combined.columns
                 if c not in ("sport_key", "outcome", "settled")
@@ -381,7 +391,12 @@ def main() -> int:
             logger.warning("Feature engineering failed for %s: %s", symbol, exc)
 
     if all_features:
-        combined = pd.concat(all_features, ignore_index=True)
+        combined = pd.concat(all_features, ignore_index=False)
+        # Sort by original datetime index — prevents cross-symbol temporal leakage
+        if isinstance(combined.index, pd.DatetimeIndex) or 'timestamp' not in combined.columns:
+            combined = combined.sort_index()
+        elif 'timestamp' in combined.columns:
+            combined = combined.sort_values('timestamp')
         feature_cols = _numeric_feature_cols(combined)
         logger.info("Combined features: %d rows x %d cols (%d numeric)", len(combined), len(combined.columns), len(feature_cols))
 

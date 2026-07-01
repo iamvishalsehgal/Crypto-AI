@@ -40,16 +40,36 @@
       "failureCount": 0,
       "lastUsed": 1778883578942,
       "createdAt": 1778883578942
+    },
+    "coder:api+autonomous+crypto+fix+load+long+optimization+profitability+term+test": {
+      "keywords": [
+        "api",
+        "test",
+        "fix",
+        "load",
+        "crypto",
+        "long",
+        "term",
+        "profitability",
+        "optimization",
+        "autonomous"
+      ],
+      "agent": "coder",
+      "confidence": 0.55,
+      "successCount": 1,
+      "failureCount": 0,
+      "lastUsed": 1781625000542,
+      "createdAt": 1781625000542
     }
   },
   "stats": {
-    "trajectoriesProcessed": 2,
-    "successfulRoutings": 2,
+    "trajectoriesProcessed": 3,
+    "successfulRoutings": 3,
     "failedRoutings": 0,
-    "lastUpdate": 1778883578942
+    "lastUpdate": 1781625000542
   },
   "metadata": {
-    "createdAt": "2026-05-15T22:19:38.943Z",
-    "savedAt": "2026-05-15T22:19:38.943Z"
+    "createdAt": "2026-06-16T15:50:00.542Z",
+    "savedAt": "2026-06-16T15:50:00.542Z"
   }
 }

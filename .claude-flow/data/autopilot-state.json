@@ -1,10 +1,10 @@
 {
   "sessionId": "2a2130ae-1cc3-49fa-96c4-4db498aec330",
   "enabled": true,
-  "startTime": 1779906112171,
+  "startTime": 1782917674672,
   "iterations": 0,
-  "maxIterations": 500,
-  "timeoutMinutes": 1440,
+  "maxIterations": 50,
+  "timeoutMinutes": 120,
   "taskSources": [
     "team-tasks",
     "swarm-tasks"

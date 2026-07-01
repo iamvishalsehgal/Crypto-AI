@@ -25,6 +25,32 @@
         "batchSize": 32
       },
       "trainedAt": "2026-05-15T22:35:03.298Z"
+    },
+    "model-1781625001095-3t2m": {
+      "id": "model-1781625001095-3t2m",
+      "name": "moe-model",
+      "type": "moe",
+      "status": "ready",
+      "accuracy": 0,
+      "epochs": 10,
+      "config": {
+        "learningRate": 0.001,
+        "batchSize": 32
+      },
+      "trainedAt": "2026-06-16T15:50:01.103Z"
+    },
+    "model-1781625518062-uq7x": {
+      "id": "model-1781625518062-uq7x",
+      "name": "moe-model",
+      "type": "moe",
+      "status": "ready",
+      "accuracy": 0,
+      "epochs": 10,
+      "config": {
+        "learningRate": 0.001,
+        "batchSize": 32
+      },
+      "trainedAt": "2026-06-16T15:58:38.070Z"
     }
   },
   "patterns": {

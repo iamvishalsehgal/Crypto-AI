@@ -39,5 +39,45 @@
     "ts": 1779906112171,
     "event": "enabled",
     "sessionId": "2a2130ae-1cc3-49fa-96c4-4db498aec330"
+  },
+  {
+    "ts": 1781439911127,
+    "event": "disabled",
+    "iterations": 0
+  },
+  {
+    "ts": 1781442483736,
+    "event": "enabled",
+    "sessionId": "2a2130ae-1cc3-49fa-96c4-4db498aec330"
+  },
+  {
+    "ts": 1781449527139,
+    "event": "disabled",
+    "iterations": 0
+  },
+  {
+    "ts": 1782505871214,
+    "event": "enabled",
+    "sessionId": "2a2130ae-1cc3-49fa-96c4-4db498aec330"
+  },
+  {
+    "ts": 1782660239861,
+    "event": "disabled",
+    "iterations": 0
+  },
+  {
+    "ts": 1782661876548,
+    "event": "enabled",
+    "sessionId": "2a2130ae-1cc3-49fa-96c4-4db498aec330"
+  },
+  {
+    "ts": 1782842706722,
+    "event": "disabled",
+    "iterations": 0
+  },
+  {
+    "ts": 1782917674771,
+    "event": "enabled",
+    "sessionId": "2a2130ae-1cc3-49fa-96c4-4db498aec330"
   }
 ]
