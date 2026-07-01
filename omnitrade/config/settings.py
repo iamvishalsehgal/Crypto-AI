@@ -602,6 +602,14 @@ class Settings(BaseSettings):
                 "LIVE_TRADING_CONFIRMED must be 'true' when TRADING_MODE='live'"
             )
 
+        # ── 7. MongoDB authentication required for live trading ──────────
+        if self.trading_mode == "live" and self.db.uri == "mongodb://localhost:27017":
+            errors.append(
+                "DB_URI is the unauthenticated default (mongodb://localhost:27017). "
+                "Set DB_URI to a MongoDB Atlas connection string or an "
+                "authenticated replica set URI for production use."
+            )
+
         # ── Report results ──────────────────────────────────────────────
         if errors:
             raise ValueError("\n".join(errors))

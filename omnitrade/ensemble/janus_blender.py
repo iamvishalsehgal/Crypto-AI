@@ -14,10 +14,12 @@ from __future__ import annotations
 
 import json
 import math
-from collections import defaultdict
+from collections import defaultdict, deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
 
 from omnitrade.utils.logger import get_logger
 
@@ -70,8 +72,10 @@ class JanusBlender:
         self._max_weight = max_weight
         self._state_file = state_file or (STATE_DIR / "janus_state.json")
 
-        # model_name -> list of (hit: bool, weighted_return: float)
-        self._outcomes: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+        # model_name -> deque of outcome dicts (auto-evicts oldest on overflow)
+        self._outcomes: Dict[str, deque] = defaultdict(
+            lambda: deque(maxlen=self._rolling_window * 2)
+        )
 
         # Current calibrated weights
         self._weights: Dict[str, float] = {}
@@ -141,13 +145,7 @@ class JanusBlender:
             "conviction": conviction,
         }
 
-        self._outcomes[model_name].append(entry)
-
-        # Trim to rolling window
-        if len(self._outcomes[model_name]) > self._rolling_window * 2:
-            self._outcomes[model_name] = self._outcomes[model_name][
-                -self._rolling_window :
-            ]
+        self._outcomes[model_name].append(entry)  # deque auto-evicts on overflow
 
     # ------------------------------------------------------------------
     # Weight calibration
@@ -155,8 +153,8 @@ class JanusBlender:
 
     def _compute_model_metrics(self, model_name: str) -> Dict[str, float]:
         """Calculate hit rate and Sharpe-like score for a model."""
-        outcomes = self._outcomes.get(model_name, [])
-        recent = outcomes[-self._rolling_window :]
+        outcomes = self._outcomes.get(model_name, deque())
+        recent = list(outcomes)[-self._rolling_window :]
 
         if len(recent) < 3:
             return {"hit_rate": 0.5, "score": 0.5}
@@ -164,12 +162,12 @@ class JanusBlender:
         hits = sum(1 for o in recent if o.get("is_hit", False))
         hit_rate = hits / len(recent)
 
-        returns = [o.get("weighted_return", 0) for o in recent]
+        returns = np.array([o.get("weighted_return", 0) for o in recent])
         if len(returns) < 2:
             return {"hit_rate": hit_rate, "score": hit_rate}
 
-        mean_ret = sum(returns) / len(returns)
-        variance = sum((r - mean_ret) ** 2 for r in returns) / (len(returns) - 1)
+        mean_ret = float(np.mean(returns))
+        variance = float(np.var(returns, ddof=1))
         std_dev = math.sqrt(variance) if variance > 0 and not math.isnan(variance) else 0.0001
 
         # Annualised Sharpe-like score (daily frequency assumed)
@@ -691,7 +689,7 @@ class JanusBlender:
     # ------------------------------------------------------------------
 
     def _save_state(self, output: Dict[str, Any]) -> None:
-        """Persist state to disk."""
+        """Persist state to disk atomically (temp file + rename)."""
         try:
             payload = {
                 "weights": output["weights"],
@@ -701,12 +699,15 @@ class JanusBlender:
                     k: len(v) for k, v in self._outcomes.items()
                 },
                 "outcomes": {
-                    k: v[-self._rolling_window:] for k, v in self._outcomes.items()
+                    k: list(v)[-self._rolling_window:]
+                    for k, v in self._outcomes.items()
                 },
                 "timestamp": output["timestamp"],
             }
-            with open(self._state_file, "w") as f:
+            tmp = self._state_file.with_suffix(self._state_file.suffix + ".tmp")
+            with open(tmp, "w") as f:
                 json.dump(payload, f, indent=2, default=str)
+            tmp.replace(self._state_file)  # atomic on POSIX
         except Exception:
             logger.exception("Failed to save JanusBlender state")
 
@@ -724,8 +725,11 @@ class JanusBlender:
             # Restore outcome history so model calibration survives restarts
             saved_outcomes = state.get("outcomes", {})
             if saved_outcomes:
-                from collections import defaultdict
-                self._outcomes = defaultdict(list, saved_outcomes)
+                self._outcomes = defaultdict(
+                    lambda: deque(maxlen=self._rolling_window * 2),
+                    {k: deque(v, maxlen=self._rolling_window * 2)
+                     for k, v in saved_outcomes.items()},
+                )
 
             logger.info(
                 "JanusBlender state loaded: %d models, %d with outcomes, regime=%s",

@@ -69,6 +69,9 @@ class EnsembleVoter:
             getattr(settings, "safety", None), "kill_on_consecutive_losses", 5
         )
 
+        # Reusable thread pool for model inference (avoids per-call overhead)
+        self._pool: Optional[ThreadPoolExecutor] = None
+
         logger.info("EnsembleVoter initialised")
 
     # ------------------------------------------------------------------
@@ -194,16 +197,18 @@ class EnsembleVoter:
                 except Exception:
                     return name, _HOLD
 
-            with ThreadPoolExecutor(max_workers=min(len(model_items), 4)) as pool:
-                futures = {
-                    pool.submit(_predict_one, name, model): name
-                    for name, (model, _) in model_items
-                }
-                for future in as_completed(futures):
-                    name, prediction = future.result()
-                    individual_predictions[name] = prediction
-                    if prediction != _HOLD:
-                        self._failure_counts[name] = 0  # reset on success
+            # Reuse pool to avoid per-call thread-spawn overhead
+            if self._pool is None:
+                self._pool = ThreadPoolExecutor(max_workers=min(len(model_items), 4))
+            futures = {
+                self._pool.submit(_predict_one, name, model): name
+                for name, (model, _) in model_items
+            }
+            for future in as_completed(futures):
+                name, prediction = future.result()
+                individual_predictions[name] = prediction
+                if prediction != _HOLD:
+                    self._failure_counts[name] = 0  # reset on success
         else:
             for name, (model, _weight) in model_items:
                 try:

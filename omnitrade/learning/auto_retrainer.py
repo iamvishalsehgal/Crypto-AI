@@ -11,6 +11,7 @@ import json
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from collections import deque
 from typing import Any, Dict, List, Optional
 
 import numpy as np
@@ -53,7 +54,7 @@ class AutoRetrainer:
 
         self._last_retrain: float = 0.0
         self._retrain_count = 0
-        self._trade_history: List[Dict[str, Any]] = []
+        self._trade_history: deque = deque(maxlen=500)
         self._model_pnl: Dict[str, float] = {}  # model_name → cumulative PnL
 
         logger.info(
@@ -90,10 +91,6 @@ class AutoRetrainer:
         model = trade.get("model_name", "unknown")
         pnl = trade.get("pnl", 0.0) or 0.0
         self._model_pnl[model] = self._model_pnl.get(model, 0.0) + pnl
-
-        # Keep only last 500 trades
-        if len(self._trade_history) > 500:
-            self._trade_history = self._trade_history[-500:]
 
     def retrain_all(
         self,

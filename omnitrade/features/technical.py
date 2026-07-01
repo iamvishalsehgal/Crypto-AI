@@ -21,8 +21,8 @@ from omnitrade.utils.logger import get_logger
 logger = get_logger(__name__)
 
 # Module-level cache: avoid recomputing indicators for the same input window
-# (common in backtests during ranging/sideways periods). 5-min TTL.
-_compute_cache = TTLCache(default_ttl=300.0)
+# (common in backtests during ranging/sideways periods). 5-min TTL, 32-entry cap.
+_compute_cache = TTLCache(default_ttl=300.0, maxsize=32)
 
 
 class TechnicalFeatures:
@@ -65,18 +65,21 @@ class TechnicalFeatures:
         """
         self._validate_ohlcv(df)
 
-        # Cache key: hash of close prices + row count (cheap, stable)
-        # Using sha256 not md5 to avoid bandit B303 in CI
-        cache_key = hashlib.sha256(df["close"].values.tobytes()[:1024]).hexdigest()
-        cache_key += f":{len(df)}"
+        # Cache key: hash of ALL close values + indicator names + row count.
+        # Full hash prevents collision from truncated data; indicator names
+        # ensure stale cache isn't returned when compute_all changes.
+        indicator_names = ["rsi", "macd", "bollinger", "ema", "atr", "obv",
+                           "vwap", "stochastic", "adx", "ichimoku", "fibonacci"]
+        hasher = hashlib.sha256()
+        hasher.update(df["close"].values.tobytes())
+        hasher.update(str(indicator_names).encode())
+        cache_key = hasher.hexdigest() + f":{len(df)}"
         cached = _compute_cache.get(cache_key)
         if cached is not None:
             return cached.copy()
 
         result = df.copy()
 
-        indicator_names = ["rsi", "macd", "bollinger", "ema", "atr", "obv",
-                           "vwap", "stochastic", "adx", "ichimoku", "fibonacci"]
         indicators_succeeded = 0
         indicators_total = len(indicator_names)
 
