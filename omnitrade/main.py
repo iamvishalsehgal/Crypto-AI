@@ -478,10 +478,14 @@ class TradingBot:
             f"Stock tickers: {', '.join(self._settings.stock.supported_tickers)}"
         )
 
-        # Reset daily risk counters
+        # Reset daily risk counters.
+        # Seed peak at 0 — each lane's first trade auto-seeds the intraday
+        # peak via track_equity(). Using unified balance here causes
+        # false-positive 52% drawdown halts (same bug fixed in auto_trader.py).
         unified_balance = self.router.get_unified_balance()
         total_equity = unified_balance.get("total_usd_equivalent", self.pnl_tracker.initial_balance)
-        self.risk_manager.reset_daily(total_equity)
+        self.risk_manager.reset_daily(0.0)
+        self.safety.update_equity_peak(total_equity)
 
         # ── Event bus ────────────────────────────────────────────────
         bus = EventBus()

@@ -391,6 +391,10 @@ class RiskManager:
         if not np.isfinite(equity):
             logger.warning("track_equity called with non-finite equity=%.2f — ignoring", equity)
             return
+        # Reject zero/negative equity for seeding — would permanently disable
+        # peak-to-trough drawdown (peak stays at 0, >0 gate never passes).
+        if equity <= 0:
+            return
         if self._intraday_peak_equity is None or equity > self._intraday_peak_equity:
             self._intraday_peak_equity = equity
             self._intraday_trough_equity = equity
@@ -740,11 +744,21 @@ class RiskManager:
         }
 
     def reset_daily(self, starting_equity: float) -> None:
-        """Reset daily counters (call at the start of each trading day)."""
+        """Reset daily counters (call at the start of each trading day).
+
+        If *starting_equity* is <= 0 the intraday peak is left **unseeded**
+        (``None``) so :meth:`track_equity` can seed it from the first real
+        portfolio value.  This prevents the dead-zone where a zero-seeded
+        peak permanently disables peak-to-trough drawdown calculation.
+        """
         self._daily_start_equity = starting_equity
         self._daily_pnl = 0.0
-        self._intraday_peak_equity = starting_equity
-        self._intraday_trough_equity = starting_equity
+        if starting_equity > 0:
+            self._intraday_peak_equity = starting_equity
+            self._intraday_trough_equity = starting_equity
+        else:
+            self._intraday_peak_equity = None
+            self._intraday_trough_equity = None
         if self._safety is not None:
             self._safety.reset_daily()
         else:

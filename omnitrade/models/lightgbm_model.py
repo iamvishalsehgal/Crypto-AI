@@ -229,17 +229,41 @@ class LightGBMTrader:
     # ------------------------------------------------------------------
 
     def save_model(self, path: Union[str, Path]) -> None:
-        """Save model to *path* using joblib (full sklearn wrapper)."""
+        """Save model to *path* using LightGBM native text format.
+
+        Native format is safe from pickle arbitrary-code-execution.
+        A companion ``.meta.json`` file stores the sklearn wrapper metadata
+        (feature names, classes, etc.) for faithful round-trip reconstruction.
+        """
         self._check_fitted()
+        import json
+
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        import joblib
-        joblib.dump(self._model, str(path))
-        logger.info("LightGBM model saved to %s", path)
+
+        # Save booster in native text format (no pickle → no RCE)
+        self._model.booster_.save_model(str(path))
+
+        # Persist sklearn wrapper metadata for faithful reconstruction
+        meta = {
+            "n_features_in_": int(self._model.n_features_in_),
+            "n_classes_": int(self._model.n_classes_),
+            "classes_": self._model.classes_.tolist(),
+            "objective": getattr(self._model, "_objective", "multiclass"),
+            "feature_names_": self._feature_names or [],
+        }
+        meta_path = path.with_suffix(path.suffix + ".meta.json")
+        meta_path.write_text(json.dumps(meta, indent=2))
+        logger.info("LightGBM model saved to %s (native format)", path)
 
     def load_model(self, path: Union[str, Path]) -> None:
-        """Load model from *path* (joblib or LightGBM text format)."""
-        import joblib
+        """Load model from *path*.
+
+        Prefers LightGBM native text format (``.meta.json`` companion detected
+        → safe, no pickle).  Falls back to joblib for legacy ``.pkl`` files
+        with a loud warning — re-save those models to migrate to native format.
+        """
+        import json
         import lightgbm as lgb
         from sklearn.preprocessing import LabelEncoder
 
@@ -247,26 +271,61 @@ class LightGBMTrader:
         if not path.exists():
             raise FileNotFoundError(f"Model file not found: {path}")
 
-        # SECURITY WARNING: joblib.load uses pickle internally and can execute
-        # arbitrary code. Only load models from trusted, hardcoded paths (e.g.,
-        # PROJECT_ROOT / "models" / "saved" / "*.pkl"). Never load user-supplied
-        # or network-sourced model files.
-        # Try joblib first (full sklearn wrapper), fall back to booster text file
+        meta_path = path.with_suffix(path.suffix + ".meta.json")
+
+        # ── Native format (safe) ──────────────────────────────────────
+        if meta_path.exists():
+            meta = json.loads(meta_path.read_text())
+            n_classes = meta["n_classes_"]
+            booster = lgb.Booster(model_file=str(path))
+            # n_estimators: multiclass uses n_classes trees per round
+            trees_per_round = max(1, n_classes) if n_classes > 2 else 1
+            self._model = LGBMClassifier(
+                n_estimators=booster.num_trees() // trees_per_round,
+                verbose=-1, random_state=42, n_jobs=-1,
+            )
+            self._model._Booster = booster
+            self._model._n_features = meta["n_features_in_"]
+            self._model._n_features_in = meta["n_features_in_"]
+            self._model._n_classes = n_classes
+            self._model._classes = np.array(meta["classes_"])
+            self._model._objective = meta.get("objective", "multiclass")
+            le = LabelEncoder()
+            le.classes_ = np.array(meta["classes_"])
+            self._model._le = le
+            self._feature_names = meta.get("feature_names_", [])
+            if hasattr(self._model, "feature_name_"):
+                self._model.feature_name_ = self._feature_names
+            self._model.fitted_ = True
+            self._is_fitted = True
+            logger.info("LightGBM model loaded from %s (native format)", path)
+            return
+
+        # ── Legacy joblib fallback (UNSAFE — pickle RCE) ──────────────
+        import joblib
+
+        logger.warning(
+            "LightGBM model loaded via joblib (pickle) — UNSAFE for "
+            "untrusted files. Re-save the model to migrate to native format."
+        )
         try:
             self._model = joblib.load(str(path))
             self._is_fitted = True
-            # Restore feature names from sklearn wrapper (set when fit on DataFrame)
             if hasattr(self._model, "feature_name_"):
                 self._feature_names = list(self._model.feature_name_)
-            logger.info("LightGBM model loaded from %s (joblib)", path)
+            logger.info("LightGBM model loaded from %s (joblib legacy)", path)
             return
         except Exception as exc:
-            logger.debug("Not a valid joblib file (%s: %s), trying booster text format: %s", type(exc).__name__, exc, path)
+            logger.debug(
+                "Not a valid joblib file (%s: %s), trying booster text format: %s",
+                type(exc).__name__, exc, path,
+            )
 
+        # ── Bare booster (no metadata) ────────────────────────────────
         logger.warning(
-            "LightGBM fallback load: reconstructing model wrapper from booster text. "
+            "LightGBM fallback load: reconstructing wrapper from booster text. "
             "Hyperparameters may differ from training. "
-            "Prefer saving in native LightGBM text format."
+            "Prefer saving in native LightGBM format with metadata."
         )
         booster = lgb.Booster(model_file=str(path))
         self._model = LGBMClassifier(
@@ -284,7 +343,7 @@ class LightGBMTrader:
         self._model._le = le
         self._model.fitted_ = True
         self._is_fitted = True
-        logger.info("LightGBM model loaded from %s (booster text)", path)
+        logger.info("LightGBM model loaded from %s (bare booster)", path)
 
     # ------------------------------------------------------------------
     # Internal helpers
