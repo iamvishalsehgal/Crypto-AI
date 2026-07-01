@@ -71,6 +71,8 @@ def _json_internal_error(exc: Exception, context: str = "") -> str:
     logger.exception("MCP tool error%s", f" [{context}]" if context else "")
     msg = type(exc).__name__
     detail = str(exc) if str(exc) else msg
+    # Strip internal paths to avoid leaking filesystem structure
+    detail = re.sub(r"/(?:Users|home|root)/\S+", "[redacted-path]", detail)
     return _json_error(detail[:200])
 
 

@@ -43,7 +43,7 @@ class StructuredFormatter(logging.Formatter):
 
 def setup_logging(
     name: str = "omnitrade",
-    console_level: int = logging.INFO,
+    console_level: int | None = None,
     file_level: int = logging.DEBUG,
     log_dir: str | None = None,
     structured: bool = False,
@@ -54,6 +54,9 @@ def setup_logging(
     Args:
         name: Logger name (usually the package or module name).
         console_level: Minimum severity for the console handler.
+            Defaults to INFO in dev, or the ``OMNITRADE_CONSOLE_LOG_LEVEL``
+            env var (e.g. ``WARNING`` for production to avoid leaking trade
+            details into container/CI stdout capture).
         file_level: Minimum severity for the file handler.
         log_dir: Directory for log files.  Defaults to ``<project_root>/logs``.
 
@@ -68,6 +71,13 @@ def setup_logging(
 
     log_dir = log_dir or _LOG_DIR
     os.makedirs(log_dir, exist_ok=True)
+
+    if console_level is None:
+        env_level = os.environ.get("OMNITRADE_CONSOLE_LOG_LEVEL", "")
+        if env_level:
+            console_level = getattr(logging, env_level.upper(), logging.INFO)
+        else:
+            console_level = logging.INFO
 
     logger = logging.getLogger(name)
 
