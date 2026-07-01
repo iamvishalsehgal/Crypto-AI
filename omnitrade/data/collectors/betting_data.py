@@ -85,11 +85,11 @@ class BettingDataCollector:
             resp = requests.get(
                 url,
                 params={
-                    "apiKey": self._api_key,
                     "regions": regions,
                     "markets": markets,
                     "oddsFormat": "american",
                 },
+                headers={"x-api-key": self._api_key},
                 timeout=15,
             )
             if resp.status_code == 429:
@@ -187,12 +187,12 @@ class BettingDataCollector:
                 resp = requests.get(
                     url,
                     params={
-                        "apiKey": self._api_key,
                         "regions": "us",
                         "markets": "h2h",
                         "dateFormat": "iso",
                         "daysBack": str(days_back),
                     },
+                    headers={"x-api-key": self._api_key},
                     timeout=30,
                 )
                 if resp.status_code == 422:
@@ -356,7 +356,8 @@ class BettingDataCollector:
             url = f"{_ODDS_API_BASE}/sports/{sport_key}/scores"
             resp = requests.get(
                 url,
-                params={"apiKey": self._api_key, "daysFrom": "1"},
+                params={"daysFrom": "1"},
+                headers={"x-api-key": self._api_key},
                 timeout=15,
             )
             resp.raise_for_status()

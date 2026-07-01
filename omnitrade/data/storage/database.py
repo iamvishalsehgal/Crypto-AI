@@ -17,6 +17,7 @@ from pymongo import MongoClient
 from pymongo.collection import Collection
 from pymongo.database import Database
 from pymongo.errors import ConnectionFailure, PyMongoError
+from pymongo.operations import UpdateOne
 
 from omnitrade.config.settings import Settings, settings as _default_settings
 from omnitrade.utils.logger import get_logger
@@ -205,7 +206,7 @@ class MongoDBStorage:
             Number of upserted documents.
         """
         coll = self._collection(_COLL_OHLCV)
-        upserted = 0
+        operations: List[UpdateOne] = []
 
         for _, row in data.iterrows():
             ts = row["timestamp"]
@@ -237,13 +238,23 @@ class MongoDBStorage:
                 "volume": v,
             }
 
-            result = coll.update_one(
-                {"symbol": symbol, "timeframe": timeframe, "timestamp": ts},
-                {"$set": doc},
-                upsert=True,
+            operations.append(
+                UpdateOne(
+                    {"symbol": symbol, "timeframe": timeframe, "timestamp": ts},
+                    {"$set": doc},
+                    upsert=True,
+                )
             )
-            if result.upserted_id or result.modified_count:
-                upserted += 1
+
+        upserted = 0
+        if operations:
+            # Bulk-write all documents in a single round-trip to MongoDB.
+            # Batching 500 ops per write to stay under the 16 MB BSON limit.
+            BATCH = 500
+            for i in range(0, len(operations), BATCH):
+                batch = operations[i : i + BATCH]
+                result = coll.bulk_write(batch, ordered=False)
+                upserted += result.upserted_count + result.modified_count
 
         logger.info(
             "Stored %d OHLCV records for %s [%s].", upserted, symbol, timeframe

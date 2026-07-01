@@ -209,13 +209,13 @@ class OnChainCollector:
         url = f"{_GLASSNODE_BASE}/metrics/addresses/active_count"
         params = {
             "a": asset,
-            "api_key": self._glassnode_key,
             "i": "24h",
             "s": "",  # let API default to recent window
         }
+        headers = {"X-API-Key": self._glassnode_key}
 
         try:
-            data = await self._request(url, params=params)
+            data = await self._request(url, params=params, headers=headers)
             if data and isinstance(data, list) and len(data) > 0:
                 result["count"] = data[-1].get("v")
                 result["trend"] = self._compute_trend([p.get("v", 0) for p in data[-7:]])
@@ -302,6 +302,8 @@ class OnChainCollector:
         # Fallback: Etherscan gas oracle (separate if — runs when Alchemy fails or missing key)
         if not result["standard"] and self._etherscan_key:
             try:
+                # NOTE: Etherscan API only supports API key via URL query param.
+                # Traffic is HTTPS-encrypted, but the key may appear in proxy/CDN logs.
                 params = {
                     "module": "gastracker",
                     "action": "gasoracle",
@@ -352,15 +354,15 @@ class OnChainCollector:
         try:
             base_params = {
                 "a": asset,
-                "api_key": self._glassnode_key,
                 "i": "24h",
             }
+            headers = {"X-API-Key": self._glassnode_key}
 
             inflow_url = f"{_GLASSNODE_BASE}/metrics/transactions/transfers_volume_to_exchanges_sum"
             outflow_url = f"{_GLASSNODE_BASE}/metrics/transactions/transfers_volume_from_exchanges_sum"
 
-            inflow_data = await self._request(inflow_url, params=base_params)
-            outflow_data = await self._request(outflow_url, params=base_params)
+            inflow_data = await self._request(inflow_url, params=base_params, headers=headers)
+            outflow_data = await self._request(outflow_url, params=base_params, headers=headers)
 
             if inflow_data and isinstance(inflow_data, list) and inflow_data:
                 result["inflow"] = inflow_data[-1].get("v")
@@ -410,9 +412,9 @@ class OnChainCollector:
 
         base_params = {
             "a": asset,
-            "api_key": self._glassnode_key,
             "i": "24h",
         }
+        headers = {"X-API-Key": self._glassnode_key}
 
         metric_map = {
             "hash_rate": f"{_GLASSNODE_BASE}/metrics/mining/hash_rate_mean",
@@ -423,7 +425,7 @@ class OnChainCollector:
         any_success = False
         for key, url in metric_map.items():
             try:
-                data = await self._request(url, params=base_params)
+                data = await self._request(url, params=base_params, headers=headers)
                 if data and isinstance(data, list) and data:
                     result[key] = data[-1].get("v")
                     any_success = True
