@@ -1,1 +1,3 @@
 {"ts": "2026-06-19T23:04:35.861536+00:00", "price": 63296.0, "signal": 0, "trend_up": false, "atr": 2109.157142857144, "action": "hold", "balance_usdt": 100.0, "total_value": 100.0, "pnl_usd": 0.0, "pnl_pct": 0.0, "positions": 0, "detail": {}}
+{"ts": "2026-07-04T22:54:32.471358+00:00", "price": 63209.1, "signal": 1, "trend_up": false, "action": "hold", "balance_usdt": 100.0, "total_value": 100.0, "pnl_usd": 0.0, "pnl_pct": 0.0, "positions": 0}
+{"ts": "2026-07-04T22:57:03.289914+00:00", "price": 63191.6, "signal": 1, "trend_up": false, "action": "hold", "balance_usdt": 100.0, "total_value": 100.0, "pnl_usd": 0.0, "pnl_pct": 0.0, "positions": 0}
