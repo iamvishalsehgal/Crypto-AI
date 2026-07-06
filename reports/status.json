@@ -1,6 +1,6 @@
 {
-  "last_updated": "2026-07-06T12:46:00.457133+00:00",
-  "cycle": 687,
+  "last_updated": "2026-07-06T14:30:16.369747+00:00",
+  "cycle": 689,
   "mode": "paper",
   "portfolio": {
     "balance_usd": 21000.0,
@@ -66,58 +66,60 @@
         "No strong confluence"
       ],
       "indicators": {
-        "rsi": 55.24,
-        "macd_hist": -9.2414,
-        "bb_pct": 0.6411,
-        "stoch_k": 69.0,
-        "adx": 50.1
+        "rsi": 51.57,
+        "macd_hist": -18.0513,
+        "bb_pct": 0.4638,
+        "stoch_k": 24.9,
+        "adx": 47.1
       },
       "symbol": "BTC/USDT",
-      "price": 62919.8,
-      "timestamp": "2026-07-06T11:27:32.030439+00:00"
+      "price": 62867.7,
+      "timestamp": "2026-07-06T13:29:14.857131+00:00"
     },
     "ETH/USDT": {
-      "signal": "HOLD",
-      "confidence": 0.35,
-      "buy_score": 0.35,
-      "sell_score": 0.2,
+      "signal": "BUY",
+      "confidence": 0.45,
+      "buy_score": 0.45,
+      "sell_score": 0.1,
       "reasons": [
-        "No strong confluence"
+        "BB squeeze low (-0.22)",
+        "Stoch oversold (K=4)"
       ],
       "indicators": {
-        "rsi": 43.34,
-        "macd_hist": -3.5444,
-        "bb_pct": 0.0658,
-        "stoch_k": 11.1,
-        "adx": 27.9
+        "rsi": 30.29,
+        "macd_hist": -4.6728,
+        "bb_pct": -0.2179,
+        "stoch_k": 3.5,
+        "adx": 26.7
       },
       "symbol": "ETH/USDT",
-      "price": 1760.96,
-      "timestamp": "2026-07-06T12:01:19.910929+00:00"
+      "price": 1738.03,
+      "timestamp": "2026-07-06T14:00:55.681584+00:00",
+      "trade_blocked": "Stale data: 1758s old (limit 300s)"
     },
     "stock:AAPL": {
       "symbol": "AAPL",
       "signal": "SELL",
-      "confidence": 0.48,
-      "price": 308.22,
-      "timestamp": "2026-07-06T12:45:58.433467+00:00",
+      "confidence": 0.6,
+      "price": 311.52,
+      "timestamp": "2026-07-06T14:30:13.437143+00:00",
       "asset_type": "stock",
       "trade_blocked": "No open position in AAPL to sell \u2014 skipping naked short"
     },
     "stock:TSLA": {
       "symbol": "TSLA",
       "signal": "HOLD",
-      "confidence": 0.33,
-      "price": 392.82,
-      "timestamp": "2026-07-06T12:45:59.360064+00:00",
+      "confidence": 0.1,
+      "price": 405.23,
+      "timestamp": "2026-07-06T14:30:15.215223+00:00",
       "asset_type": "stock"
     },
     "stock:SPY": {
       "symbol": "SPY",
       "signal": "HOLD",
-      "confidence": 0.1,
-      "price": 744.84,
-      "timestamp": "2026-07-06T12:45:59.898142+00:00",
+      "confidence": 0.25,
+      "price": 749.93,
+      "timestamp": "2026-07-06T14:30:15.816688+00:00",
       "asset_type": "stock"
     },
     "bet:soccer_epl": {
