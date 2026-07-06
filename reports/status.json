@@ -1,6 +1,6 @@
 {
-  "last_updated": "2026-07-06T21:33:35.175033+00:00",
-  "cycle": 774,
+  "last_updated": "2026-07-06T22:40:55.835470+00:00",
+  "cycle": 776,
   "mode": "paper",
   "portfolio": {
     "balance_usd": 21000.0,
@@ -66,15 +66,15 @@
         "No strong confluence"
       ],
       "indicators": {
-        "rsi": 53.22,
-        "macd_hist": -15.1607,
-        "bb_pct": 0.4146,
-        "stoch_k": 40.3,
-        "adx": 39.0
+        "rsi": 56.62,
+        "macd_hist": -5.9895,
+        "bb_pct": 0.589,
+        "stoch_k": 70.1,
+        "adx": 38.7
       },
       "symbol": "BTC/USDT",
-      "price": 62882.1,
-      "timestamp": "2026-07-06T20:10:58.098411+00:00"
+      "price": 62925.0,
+      "timestamp": "2026-07-06T21:44:23.617910+00:00"
     },
     "ETH/USDT": {
       "signal": "SELL",
@@ -82,19 +82,19 @@
       "buy_score": 0.25,
       "sell_score": 0.45,
       "reasons": [
-        "BB overbought (1.02)",
-        "Stoch overbought (K=93)"
+        "BB overbought (1.01)",
+        "Stoch overbought (K=100)"
       ],
       "indicators": {
-        "rsi": 67.85,
-        "macd_hist": 2.9265,
-        "bb_pct": 1.0168,
-        "stoch_k": 93.2,
-        "adx": 28.4
+        "rsi": 69.42,
+        "macd_hist": 4.3672,
+        "bb_pct": 1.0104,
+        "stoch_k": 100.0,
+        "adx": 29.8
       },
       "symbol": "ETH/USDT",
-      "price": 1797.38,
-      "timestamp": "2026-07-06T20:28:01.539226+00:00",
+      "price": 1801.92,
+      "timestamp": "2026-07-06T22:09:36.059920+00:00",
       "trade_blocked": "No open position in ETH/USDT to sell \u2014 skipping naked short"
     },
     "stock:AAPL": {
@@ -102,21 +102,24 @@
       "signal": "SELL",
       "confidence": 0.48,
       "price": 312.81,
-      "timestamp": "2026-07-06T21:00:57.549611+00:00",
+      "timestamp": "2026-07-06T22:40:53.876531+00:00",
       "asset_type": "stock",
       "trade_blocked": "No open position in AAPL to sell \u2014 skipping naked short"
     },
     "stock:TSLA": {
       "symbol": "TSLA",
-      "signal": "SKIP",
-      "reason": "insufficient data (0 rows)"
+      "signal": "HOLD",
+      "confidence": 0.25,
+      "price": 419.77,
+      "timestamp": "2026-07-06T22:40:54.673757+00:00",
+      "asset_type": "stock"
     },
     "stock:SPY": {
       "symbol": "SPY",
       "signal": "HOLD",
       "confidence": 0.165,
       "price": 751.31,
-      "timestamp": "2026-07-06T21:33:34.154321+00:00",
+      "timestamp": "2026-07-06T22:40:55.290403+00:00",
       "asset_type": "stock"
     },
     "bet:soccer_epl": {
