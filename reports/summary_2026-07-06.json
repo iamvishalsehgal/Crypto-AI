@@ -1,0 +1,138 @@
+{
+  "cycle": 677,
+  "timestamp": "2026-07-06T01:03:50.802585+00:00",
+  "portfolio": {
+    "balance_usd": 21000.0,
+    "equity": 21000.0,
+    "return_pct": 0.0,
+    "open_positions": 0,
+    "unrealized_pnl": 0,
+    "lanes": {
+      "crypto": {
+        "USDT": {
+          "free": 10000.0,
+          "used": 0.0,
+          "total": 10000.0
+        }
+      },
+      "stock": {
+        "USD": {
+          "free": 10000.0,
+          "used": 0.0,
+          "total": 10000.0
+        }
+      },
+      "bet": {
+        "USD": {
+          "free": 1000.0,
+          "used": 0.0,
+          "total": 1000.0
+        }
+      }
+    },
+    "safety_status": {
+      "halted": false,
+      "halt_reason": "",
+      "daily_fees": 0.0,
+      "daily_fee_cap": 50.0,
+      "daily_trades": 0,
+      "hourly_trades": 0,
+      "consecutive_losses": 0,
+      "peak_equity": 21000.0,
+      "last_trade_times": {}
+    },
+    "positions": []
+  },
+  "pnl": {
+    "total_trades": 0,
+    "closed_trades": 0,
+    "open_trades": 0,
+    "total_pnl": 0,
+    "win_rate_pct": 0.0,
+    "avg_win": 0,
+    "avg_loss": 0,
+    "profit_factor": Infinity,
+    "best_trade": 0,
+    "worst_trade": 0
+  },
+  "signals": {
+    "BTC/USDT": {
+      "signal": "HOLD",
+      "confidence": 0.2,
+      "buy_score": 0.15,
+      "sell_score": 0.2,
+      "reasons": [
+        "No strong confluence"
+      ],
+      "indicators": {
+        "rsi": 53.75,
+        "macd_hist": -28.3495,
+        "bb_pct": 0.6587,
+        "stoch_k": 88.0,
+        "adx": 52.7
+      },
+      "symbol": "BTC/USDT",
+      "price": 62817.5,
+      "timestamp": "2026-07-06T00:00:55.991593+00:00"
+    },
+    "ETH/USDT": {
+      "signal": "HOLD",
+      "confidence": 0.38,
+      "buy_score": 0.15,
+      "sell_score": 0.38,
+      "reasons": [
+        "No strong confluence"
+      ],
+      "indicators": {
+        "rsi": 65.59,
+        "macd_hist": -0.3743,
+        "bb_pct": 0.7784,
+        "stoch_k": 65.4,
+        "adx": 45.9
+      },
+      "symbol": "ETH/USDT",
+      "price": 1784.16,
+      "timestamp": "2026-07-06T00:30:11.806355+00:00"
+    },
+    "stock:AAPL": {
+      "symbol": "AAPL",
+      "signal": "SELL",
+      "confidence": 0.48,
+      "price": 308.22,
+      "timestamp": "2026-07-06T01:03:48.126154+00:00",
+      "asset_type": "stock",
+      "trade_blocked": "No open position in AAPL to sell \u2014 skipping naked short"
+    },
+    "stock:TSLA": {
+      "symbol": "TSLA",
+      "signal": "HOLD",
+      "confidence": 0.33,
+      "price": 392.82,
+      "timestamp": "2026-07-06T01:03:49.223129+00:00",
+      "asset_type": "stock"
+    },
+    "stock:SPY": {
+      "symbol": "SPY",
+      "signal": "HOLD",
+      "confidence": 0.1,
+      "price": 744.84,
+      "timestamp": "2026-07-06T01:03:50.102936+00:00",
+      "asset_type": "stock"
+    },
+    "bet:soccer_epl": {
+      "sport": "soccer_epl",
+      "signal": "SKIP",
+      "reason": "no odds data"
+    },
+    "bet:basketball_nba": {
+      "sport": "basketball_nba",
+      "signal": "SKIP",
+      "reason": "no odds data"
+    },
+    "bet:americanfootball_nfl": {
+      "sport": "americanfootball_nfl",
+      "signal": "SKIP",
+      "reason": "no odds data"
+    }
+  }
+}
