@@ -1,6 +1,6 @@
 {
-  "cycle": 780,
-  "timestamp": "2026-07-07T03:13:18.723130+00:00",
+  "cycle": 781,
+  "timestamp": "2026-07-07T04:17:58.316648+00:00",
   "portfolio": {
     "balance_usd": 21000.0,
     "equity": 21000.0,
@@ -66,14 +66,14 @@
       ],
       "indicators": {
         "rsi": 61.15,
-        "macd_hist": 5.4701,
+        "macd_hist": 5.1584,
         "bb_pct": 0.804,
         "stoch_k": 100.0,
-        "adx": 40.3
+        "adx": 38.4
       },
       "symbol": "BTC/USDT",
       "price": 62984.0,
-      "timestamp": "2026-07-07T01:55:30.962184+00:00"
+      "timestamp": "2026-07-07T03:13:19.382695+00:00"
     },
     "ETH/USDT": {
       "signal": "HOLD",
@@ -84,22 +84,22 @@
         "No strong confluence"
       ],
       "indicators": {
-        "rsi": 57.22,
-        "macd_hist": 3.2511,
-        "bb_pct": 0.6921,
-        "stoch_k": 75.0,
-        "adx": 32.8
+        "rsi": 51.5,
+        "macd_hist": 0.7179,
+        "bb_pct": 0.5702,
+        "stoch_k": 62.4,
+        "adx": 30.7
       },
       "symbol": "ETH/USDT",
-      "price": 1788.6,
-      "timestamp": "2026-07-07T02:13:07.824304+00:00"
+      "price": 1779.68,
+      "timestamp": "2026-07-07T03:29:12.489202+00:00"
     },
     "stock:AAPL": {
       "symbol": "AAPL",
       "signal": "SELL",
       "confidence": 0.48,
       "price": 312.81,
-      "timestamp": "2026-07-07T02:56:17.323039+00:00",
+      "timestamp": "2026-07-07T04:17:56.320136+00:00",
       "asset_type": "stock",
       "trade_blocked": "No open position in AAPL to sell \u2014 skipping naked short"
     },
@@ -108,13 +108,16 @@
       "signal": "HOLD",
       "confidence": 0.25,
       "price": 419.77,
-      "timestamp": "2026-07-07T02:56:18.546557+00:00",
+      "timestamp": "2026-07-07T04:17:57.243585+00:00",
       "asset_type": "stock"
     },
     "stock:SPY": {
       "symbol": "SPY",
-      "signal": "SKIP",
-      "reason": "insufficient data (0 rows)"
+      "signal": "HOLD",
+      "confidence": 0.165,
+      "price": 751.31,
+      "timestamp": "2026-07-07T04:17:57.794487+00:00",
+      "asset_type": "stock"
     },
     "bet:soccer_epl": {
       "sport": "soccer_epl",
