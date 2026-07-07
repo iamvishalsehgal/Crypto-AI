@@ -1,6 +1,6 @@
 {
-  "last_updated": "2026-07-07T09:35:10.844325+00:00",
-  "cycle": 786,
+  "last_updated": "2026-07-07T11:02:57.220487+00:00",
+  "cycle": 788,
   "mode": "paper",
   "portfolio": {
     "balance_usd": 21000.0,
@@ -59,50 +59,51 @@
   "last_signals": {
     "BTC/USDT": {
       "signal": "SELL",
-      "confidence": 0.45,
+      "confidence": 0.6,
       "buy_score": 0.25,
-      "sell_score": 0.45,
+      "sell_score": 0.6,
       "reasons": [
-        "BB overbought (0.89)",
+        "RSI overbought (72.7)",
+        "BB overbought (0.94)",
         "Stoch overbought (K=100)"
       ],
       "indicators": {
-        "rsi": 69.22,
-        "macd_hist": 7.3778,
-        "bb_pct": 0.887,
+        "rsi": 72.68,
+        "macd_hist": 10.4144,
+        "bb_pct": 0.9417,
         "stoch_k": 100.0,
-        "adx": 27.2
+        "adx": 26.5
       },
       "symbol": "BTC/USDT",
-      "price": 63063.5,
-      "timestamp": "2026-07-07T08:41:34.042958+00:00",
+      "price": 63104.3,
+      "timestamp": "2026-07-07T10:29:48.972575+00:00",
       "trade_blocked": "No open position in BTC/USDT to sell \u2014 skipping naked short"
     },
     "ETH/USDT": {
       "signal": "HOLD",
-      "confidence": 0.2,
-      "buy_score": 0.0,
-      "sell_score": 0.2,
+      "confidence": 0.1,
+      "buy_score": 0.075,
+      "sell_score": 0.1,
       "reasons": [
         "No strong confluence"
       ],
       "indicators": {
-        "rsi": 49.14,
-        "macd_hist": -2.2095,
-        "bb_pct": 0.4803,
-        "stoch_k": 32.4,
-        "adx": 22.2
+        "rsi": 51.81,
+        "macd_hist": -1.2421,
+        "bb_pct": 0.4849,
+        "stoch_k": 41.0,
+        "adx": 19.5
       },
       "symbol": "ETH/USDT",
-      "price": 1773.33,
-      "timestamp": "2026-07-07T09:14:43.332711+00:00"
+      "price": 1777.56,
+      "timestamp": "2026-07-07T10:45:16.913970+00:00"
     },
     "stock:AAPL": {
       "symbol": "AAPL",
       "signal": "SELL",
       "confidence": 0.48,
       "price": 312.81,
-      "timestamp": "2026-07-07T09:35:08.653811+00:00",
+      "timestamp": "2026-07-07T11:02:55.206024+00:00",
       "asset_type": "stock",
       "trade_blocked": "No open position in AAPL to sell \u2014 skipping naked short"
     },
@@ -111,7 +112,7 @@
       "signal": "HOLD",
       "confidence": 0.25,
       "price": 419.77,
-      "timestamp": "2026-07-07T09:35:09.429086+00:00",
+      "timestamp": "2026-07-07T11:02:56.048467+00:00",
       "asset_type": "stock"
     },
     "stock:SPY": {
@@ -119,7 +120,7 @@
       "signal": "HOLD",
       "confidence": 0.165,
       "price": 751.31,
-      "timestamp": "2026-07-07T09:35:10.094633+00:00",
+      "timestamp": "2026-07-07T11:02:56.671573+00:00",
       "asset_type": "stock"
     },
     "bet:soccer_epl": {
