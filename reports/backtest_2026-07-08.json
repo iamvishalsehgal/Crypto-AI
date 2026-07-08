@@ -1,0 +1,40 @@
+{
+  "date": "2026-07-08",
+  "backtest_days": 90,
+  "initial_balance": 10000.0,
+  "timeframe": "1h",
+  "results": {
+    "BTC/USDT": {
+      "symbol": "BTC/USDT",
+      "total_return": 10.4,
+      "sharpe_ratio": 0.61,
+      "max_drawdown": 1.83,
+      "win_rate": 85.7,
+      "total_trades": 28,
+      "avg_trade_return": 75.39,
+      "profit_factor": 6.14,
+      "calmar_ratio": 5.69,
+      "initial_balance": 10000.0,
+      "timeframe": "1h"
+    },
+    "ETH/USDT": {
+      "symbol": "ETH/USDT",
+      "total_return": 0.45,
+      "sharpe_ratio": -4.65,
+      "max_drawdown": 0.44,
+      "win_rate": 54.5,
+      "total_trades": 23,
+      "avg_trade_return": 5.07,
+      "profit_factor": 1.95,
+      "calmar_ratio": 1.0,
+      "initial_balance": 10000.0,
+      "timeframe": "1h"
+    }
+  },
+  "summary": {
+    "symbols_tested": 2,
+    "avg_return": 5.42,
+    "avg_sharpe": -2.02,
+    "total_trades": 51
+  }
+}
