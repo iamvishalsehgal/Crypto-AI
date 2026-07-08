@@ -108,30 +108,62 @@ class PaperWallet:
         base_asset = symbol.split("/")[0]
 
         if side == "buy":
-            current_balance = self._balances.get(self.base_currency, 0.0)
-            if current_balance < amount_quote:
-                logger.warning(
-                    "Insufficient balance: %s buy requires %.2f %s but only %.2f available",
-                    symbol, amount_quote, self.base_currency, current_balance,
+            # Check for existing short positions to close first
+            short_positions = [
+                p for p in self._positions
+                if p.get("symbol") == symbol and p.get("side") == "short"
+            ]
+            if short_positions:
+                # Close shortest positions FIFO — buy back to cover
+                base_to_cover = filled_base
+                for sp in list(short_positions):
+                    if base_to_cover <= 0:
+                        break
+                    short_base = sp.get("base_amount", 0)
+                    covered = min(short_base, base_to_cover)
+                    pnl = covered * (sp["entry_price"] - exec_price)
+                    logger.info(
+                        "Short closed: %s %.6f @ $%.2f → $%.2f (PnL: $%.2f)",
+                        symbol, covered, sp["entry_price"], exec_price, pnl,
+                    )
+                    base_to_cover -= covered
+                    if covered >= short_base:
+                        self._positions.remove(sp)
+                    else:
+                        sp["base_amount"] -= covered
+                self._balances[self.base_currency] = (
+                    self._balances.get(self.base_currency, 0.0) - amount_quote
                 )
-                return {
-                    "order_id": None, "symbol": symbol, "side": side,
-                    "status": "rejected",
-                    "reason": f"Insufficient balance: need {amount_quote:.2f} {self.base_currency}, have {current_balance:.2f}",
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                }
-            base_fee = (filled_base * fee) if filled_base > 0 else 0.0
-            net_base = filled_base - base_fee
-            self._balances[self.base_currency] = current_balance - amount_quote
-            self._balances[base_asset] = (
-                self._balances.get(base_asset, 0.0) + net_base
-            )
-            fee_cost = base_fee * exec_price  # quote-currency equivalent
-            self._positions.append({
-                "id": str(uuid.uuid4())[:8],
-                "symbol": symbol,
-                "side": "long",
-                "entry_price": exec_price,
+                # Return bought asset + pnl to balance
+                self._balances[base_asset] = (
+                    self._balances.get(base_asset, 0.0) + (filled_base - base_to_cover)
+                )
+                fee_cost = amount_quote * fee
+            else:
+                current_balance = self._balances.get(self.base_currency, 0.0)
+                if current_balance < amount_quote:
+                    logger.warning(
+                        "Insufficient balance: %s buy requires %.2f %s but only %.2f available",
+                        symbol, amount_quote, self.base_currency, current_balance,
+                    )
+                    return {
+                        "order_id": None, "symbol": symbol, "side": side,
+                        "status": "rejected",
+                        "reason": f"Insufficient balance: need {amount_quote:.2f} {self.base_currency}, have {current_balance:.2f}",
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                    }
+                base_fee = (filled_base * fee) if filled_base > 0 else 0.0
+                net_base = filled_base - base_fee
+                self._balances[self.base_currency] = current_balance - amount_quote
+                self._balances[base_asset] = (
+                    self._balances.get(base_asset, 0.0) + net_base
+                )
+                fee_cost = base_fee * exec_price  # quote-currency equivalent
+                self._positions.append({
+                    "id": str(uuid.uuid4())[:8],
+                    "symbol": symbol,
+                    "side": "long",
+                    "entry_price": exec_price,
                 "base_amount": net_base,
                 "quote_amount": amount_quote,
                 "entry_fee": fee_cost,
@@ -140,22 +172,38 @@ class PaperWallet:
         else:
             held = self._balances.get(base_asset, 0.0)
             if held < filled_base:
-                logger.warning(
-                    "Naked short rejected: %s sell %.6f %s but only %.6f held",
-                    symbol, filled_base, base_asset, held,
+                # No (or insufficient) holdings → open short position
+                short_amount = filled_base - held
+                if held > 0:
+                    # Partial: sell existing long first, remainder opens short
+                    fee_cost = (held * exec_price * fee) + (short_amount * exec_price * fee)
+                else:
+                    fee_cost = amount_quote * fee
+                self._balances[self.base_currency] = (
+                    self._balances.get(self.base_currency, 0.0) + amount_quote - fee_cost
                 )
-                return {
-                    "order_id": None, "symbol": symbol, "side": side,
-                    "status": "rejected",
-                    "reason": f"Naked short: need {filled_base:.6f} {base_asset}, have {held:.6f}",
+                self._balances[base_asset] = (
+                    self._balances.get(base_asset, 0.0) - filled_base
+                )
+                if held > 0:
+                    self._remove_sold_from_positions(symbol, held)
+                self._positions.append({
+                    "id": str(uuid.uuid4())[:8],
+                    "symbol": symbol,
+                    "side": "short",
+                    "entry_price": exec_price,
+                    "base_amount": short_amount,
+                    "quote_amount": amount_quote * (short_amount / filled_base),
+                    "entry_fee": fee_cost * (short_amount / filled_base),
                     "timestamp": datetime.now(timezone.utc).isoformat(),
-                }
-            fee_cost = amount_quote * fee
-            self._balances[self.base_currency] = (
-                self._balances.get(self.base_currency, 0.0) + amount_quote - fee_cost
-            )
-            self._balances[base_asset] = held - filled_base
-            self._remove_sold_from_positions(symbol, filled_base)
+                })
+            else:
+                fee_cost = amount_quote * fee
+                self._balances[self.base_currency] = (
+                    self._balances.get(self.base_currency, 0.0) + amount_quote - fee_cost
+                )
+                self._balances[base_asset] = held - filled_base
+                self._remove_sold_from_positions(symbol, filled_base)
 
         result = {
             "order_id": str(uuid.uuid4())[:12],

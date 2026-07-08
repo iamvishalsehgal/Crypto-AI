@@ -79,7 +79,9 @@ DISK_MIN_FREE_GB = 1.0
 # Backtest defaults
 BACKTEST_STARTING_BALANCE = 10_000.0
 BACKTEST_POSITION_SIZE_PCT = 0.05
-BACKTEST_MIN_CONFIDENCE = 0.45
+BACKTEST_MIN_CONFIDENCE = 0.30
+BACKTEST_STOP_LOSS = 0.02   # 2% hard stop per position
+BACKTEST_TAKE_PROFIT = 0.04  # 4% profit target per position
 
 
 def ensure_dirs() -> None:
@@ -427,12 +429,29 @@ def make_strategy(tech: TechnicalFeatures, ensemble: EnsembleVoter):
         ``BacktestEngine.run()``.
     """
     _FEATURE_COLS_CACHE: list = []
-    _state: dict = {"in_position": False}  # mutable container so caller can reset
+    # entry_price tracks the open long for SL/TP exits (None = flat)
+    _state: dict = {"in_position": False, "entry_price": None}
 
     def strategy(data: pd.DataFrame, idx: int):
         nonlocal _FEATURE_COLS_CACHE, _state
         if idx < 60:  # need enough warm-up candles for indicators
             return None
+
+        price = float(data["close"].iloc[idx])
+
+        # ── SL/TP check FIRST — protect open position before new signals ──
+        if _state["in_position"] and _state["entry_price"] is not None:
+            entry = _state["entry_price"]
+            change = (price - entry) / entry if entry > 0 else 0.0
+            if change <= -BACKTEST_STOP_LOSS:
+                _state["in_position"] = False
+                _state["entry_price"] = None
+                return {"side": "close", "reason": "stop_loss"}
+            if change >= BACKTEST_TAKE_PROFIT:
+                _state["in_position"] = False
+                _state["entry_price"] = None
+                return {"side": "close", "reason": "take_profit"}
+
         window = data.iloc[max(0, idx - 499): idx + 1]
         try:
             features = tech.compute_all(window).ffill().fillna(0)
@@ -453,14 +472,15 @@ def make_strategy(tech: TechnicalFeatures, ensemble: EnsembleVoter):
             except Exception:
                 return None
 
-            if ensemble.should_execute(vote, min_confidence=0.65):
-                price = float(data["close"].iloc[idx])
+            if ensemble.should_execute(vote, min_confidence=BACKTEST_MIN_CONFIDENCE):
                 amount = BACKTEST_STARTING_BALANCE * BACKTEST_POSITION_SIZE_PCT / price
                 if vote["signal"] == "BUY" and not _state["in_position"]:
                     _state["in_position"] = True
+                    _state["entry_price"] = price
                     return {"side": "buy", "amount": amount}
                 elif vote["signal"] == "SELL" and _state["in_position"]:
                     _state["in_position"] = False
+                    _state["entry_price"] = None
                     return {"side": "close"}
             return None
 
@@ -470,12 +490,13 @@ def make_strategy(tech: TechnicalFeatures, ensemble: EnsembleVoter):
         sig = SignalGenerator.generate(latest_dict, prev_dict)
 
         if sig["signal"] == "BUY" and sig["confidence"] >= BACKTEST_MIN_CONFIDENCE and not _state["in_position"]:
-            price = float(data["close"].iloc[idx])
             amount = BACKTEST_STARTING_BALANCE * BACKTEST_POSITION_SIZE_PCT / price
             _state["in_position"] = True
+            _state["entry_price"] = price
             return {"side": "buy", "amount": amount}
         elif sig["signal"] == "SELL" and sig["confidence"] >= BACKTEST_MIN_CONFIDENCE and _state["in_position"]:
             _state["in_position"] = False
+            _state["entry_price"] = None
             return {"side": "close"}
         return None
 
@@ -537,13 +558,14 @@ def run_backtest(
     model_count = len(ensemble._models)
     logger.info("Backtest ensemble: %d models loaded", model_count)
 
-    # Use daily timeframe for longer backtests, hourly for shorter ones
-    if backtest_days <= 40:
+    # Hourly timeframe for statistical significance (need >=50 trades for G1).
+    # Daily only for very long windows where hourly would exceed fetch limits.
+    if backtest_days <= 120:
         timeframe = "1h"
-        limit = min(1000, backtest_days * 24 + 500)
+        limit = min(3000, backtest_days * 24 + 200)
     else:
-        timeframe = "1d"
-        limit = backtest_days + 100
+        timeframe = "4h"
+        limit = min(3000, backtest_days * 6 + 200)
 
     symbol_results: Dict[str, dict] = {}
 
@@ -554,7 +576,28 @@ def run_backtest(
             (datetime.now(timezone.utc) - timedelta(days=backtest_days + 10)).timestamp() * 1000
         )
         try:
-            ohlcv = market.fetch_ohlcv(symbol, timeframe=timeframe, since=since_ms, limit=limit)
+            # Paginate: exchanges cap ~1000 candles/call. Loop until we have
+            # enough history or the feed stops returning new candles.
+            tf_ms = {"1h": 3_600_000, "4h": 14_400_000, "1d": 86_400_000}.get(timeframe, 3_600_000)
+            frames = []
+            fetched = 0
+            cursor = since_ms
+            while fetched < limit:
+                chunk = market.fetch_ohlcv(symbol, timeframe=timeframe, since=cursor, limit=1000)
+                if chunk.empty:
+                    break
+                frames.append(chunk)
+                fetched += len(chunk)
+                last_ts = int(chunk["timestamp"].iloc[-1].timestamp() * 1000)
+                next_cursor = last_ts + tf_ms
+                if next_cursor <= cursor or len(chunk) < 1000:
+                    break
+                cursor = next_cursor
+            if frames:
+                ohlcv = pd.concat(frames, ignore_index=True).drop_duplicates(
+                    subset=["timestamp"]).reset_index(drop=True)
+            else:
+                ohlcv = pd.DataFrame()
         except Exception as exc:
             logger.error("Failed to fetch data for %s: %s", symbol, exc)
             continue
