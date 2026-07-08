@@ -1,6 +1,6 @@
 {
-  "cycle": 777,
-  "timestamp": "2026-07-06T23:33:33.574599+00:00",
+  "cycle": 5,
+  "timestamp": "2026-07-06T22:41:33.043496+00:00",
   "portfolio": {
     "balance_usd": 21000.0,
     "equity": 21000.0,
@@ -57,84 +57,14 @@
   },
   "signals": {
     "BTC/USDT": {
-      "signal": "HOLD",
-      "confidence": 0.35,
-      "buy_score": 0.15,
-      "sell_score": 0.35,
-      "reasons": [
-        "No strong confluence"
-      ],
-      "indicators": {
-        "rsi": 58.35,
-        "macd_hist": -1.5681,
-        "bb_pct": 0.677,
-        "stoch_k": 98.2,
-        "adx": 39.0
-      },
       "symbol": "BTC/USDT",
-      "price": 62947.3,
-      "timestamp": "2026-07-06T22:40:56.455353+00:00"
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
     },
     "ETH/USDT": {
-      "signal": "SELL",
-      "confidence": 0.45,
-      "buy_score": 0.25,
-      "sell_score": 0.45,
-      "reasons": [
-        "BB overbought (0.97)",
-        "Stoch overbought (K=98)"
-      ],
-      "indicators": {
-        "rsi": 70.0,
-        "macd_hist": 5.2342,
-        "bb_pct": 0.9708,
-        "stoch_k": 97.6,
-        "adx": 31.4
-      },
       "symbol": "ETH/USDT",
-      "price": 1804.69,
-      "timestamp": "2026-07-06T23:00:38.474230+00:00",
-      "trade_blocked": "No open position in ETH/USDT to sell \u2014 skipping naked short"
-    },
-    "stock:AAPL": {
-      "symbol": "AAPL",
-      "signal": "SELL",
-      "confidence": 0.48,
-      "price": 312.81,
-      "timestamp": "2026-07-06T23:33:31.628870+00:00",
-      "asset_type": "stock",
-      "trade_blocked": "No open position in AAPL to sell \u2014 skipping naked short"
-    },
-    "stock:TSLA": {
-      "symbol": "TSLA",
-      "signal": "HOLD",
-      "confidence": 0.25,
-      "price": 419.77,
-      "timestamp": "2026-07-06T23:33:32.456550+00:00",
-      "asset_type": "stock"
-    },
-    "stock:SPY": {
-      "symbol": "SPY",
-      "signal": "HOLD",
-      "confidence": 0.165,
-      "price": 751.31,
-      "timestamp": "2026-07-06T23:33:33.011154+00:00",
-      "asset_type": "stock"
-    },
-    "bet:soccer_epl": {
-      "sport": "soccer_epl",
-      "signal": "SKIP",
-      "reason": "no odds data"
-    },
-    "bet:basketball_nba": {
-      "sport": "basketball_nba",
-      "signal": "SKIP",
-      "reason": "no odds data"
-    },
-    "bet:americanfootball_nfl": {
-      "sport": "americanfootball_nfl",
-      "signal": "SKIP",
-      "reason": "no odds data"
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
     }
   }
 }

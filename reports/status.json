@@ -1,29 +1,19 @@
 {
-  "last_updated": "2026-07-08T19:38:53.052375+00:00",
-  "cycle": 907,
+  "last_updated": "2026-07-08T19:59:13.876812+00:00",
+  "cycle": 5,
   "mode": "paper",
   "portfolio": {
-    "balance_usd": 20976.44,
-    "equity": 20976.44,
-    "return_pct": -0.11,
-    "open_positions": 2,
-    "unrealized_pnl": -10.78,
+    "balance_usd": 21000.0,
+    "equity": 21000.0,
+    "return_pct": 0.0,
+    "open_positions": 0,
+    "unrealized_pnl": 0,
     "lanes": {
       "crypto": {
         "USDT": {
-          "free": 9013.196849261123,
+          "free": 10000.0,
           "used": 0.0,
-          "total": 9013.196849261123
-        },
-        "ETH": {
-          "free": 0.5543041064881578,
-          "used": 0.0,
-          "total": 0.5543041064881578
-        },
-        "BTC": {
-          "free": 0.0,
-          "used": 0.0,
-          "total": 0.0
+          "total": 10000.0
         }
       },
       "stock": {
@@ -52,118 +42,30 @@
       "peak_equity": 21000.0,
       "last_trade_times": {}
     },
-    "positions": [
-      {
-        "symbol": "ETH/USDT",
-        "side": "long",
-        "asset_type": "crypto",
-        "entry": 1757.2081649999998,
-        "current": 1737.75,
-        "pnl": -5.53
-      },
-      {
-        "symbol": "ETH/USDT",
-        "side": "long",
-        "asset_type": "crypto",
-        "entry": 1757.19816,
-        "current": 1737.75,
-        "pnl": -5.25
-      }
-    ]
+    "positions": []
   },
   "pnl_summary": {
-    "total_trades": 3,
-    "closed_trades": 1,
-    "open_trades": 2,
-    "total_pnl": -11.37,
+    "total_trades": 0,
+    "closed_trades": 0,
+    "open_trades": 0,
+    "total_pnl": 0,
     "win_rate_pct": 0.0,
     "avg_win": 0,
-    "avg_loss": -11.37,
-    "profit_factor": 0.0,
-    "best_trade": -11.37,
-    "worst_trade": -11.37
+    "avg_loss": 0,
+    "profit_factor": Infinity,
+    "best_trade": 0,
+    "worst_trade": 0
   },
   "last_signals": {
     "BTC/USDT": {
-      "signal": "BUY",
-      "confidence": 0.6,
-      "buy_score": 0.6,
-      "sell_score": 0.25,
-      "reasons": [
-        "RSI oversold (14.1)",
-        "BB squeeze low (0.04)",
-        "Stoch oversold (K=5)"
-      ],
-      "indicators": {
-        "rsi": 14.14,
-        "macd_hist": -185.8427,
-        "bb_pct": 0.035,
-        "stoch_k": 5.2,
-        "adx": 36.7
-      },
       "symbol": "BTC/USDT",
-      "price": 61584.6,
-      "timestamp": "2026-07-08T18:33:14.460552+00:00",
-      "trade_blocked": "Stale data: 2108s old (limit 300s)"
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
     },
     "ETH/USDT": {
-      "signal": "HOLD",
-      "confidence": 0.3,
-      "buy_score": 0.3,
-      "sell_score": 0.15,
-      "reasons": [
-        "No strong confluence"
-      ],
-      "indicators": {
-        "rsi": 36.3,
-        "macd_hist": 0.1438,
-        "bb_pct": 0.312,
-        "stoch_k": 31.0,
-        "adx": 41.6
-      },
       "symbol": "ETH/USDT",
-      "price": 1736.06,
-      "timestamp": "2026-07-08T19:08:23.638383+00:00"
-    },
-    "stock:AAPL": {
-      "symbol": "AAPL",
-      "signal": "SELL",
-      "confidence": 0.53,
-      "price": 313.93,
-      "timestamp": "2026-07-08T19:38:47.913355+00:00",
-      "asset_type": "stock",
-      "trade_blocked": "No open position in AAPL to sell \u2014 skipping naked short"
-    },
-    "stock:TSLA": {
-      "symbol": "TSLA",
-      "signal": "HOLD",
-      "confidence": 0.33,
-      "price": 393.45,
-      "timestamp": "2026-07-08T19:38:49.779931+00:00",
-      "asset_type": "stock"
-    },
-    "stock:SPY": {
-      "symbol": "SPY",
-      "signal": "HOLD",
-      "confidence": 0.05,
-      "price": 745.22,
-      "timestamp": "2026-07-08T19:38:50.964212+00:00",
-      "asset_type": "stock"
-    },
-    "bet:soccer_epl": {
-      "sport": "soccer_epl",
-      "signal": "SKIP",
-      "reason": "no odds data"
-    },
-    "bet:basketball_nba": {
-      "sport": "basketball_nba",
-      "signal": "SKIP",
-      "reason": "no odds data"
-    },
-    "bet:americanfootball_nfl": {
-      "sport": "americanfootball_nfl",
-      "signal": "SKIP",
-      "reason": "no odds data"
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
     }
   }
 }

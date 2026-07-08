@@ -1,6 +1,6 @@
 {
-  "cycle": 676,
-  "timestamp": "2026-07-05T23:44:24.195385+00:00",
+  "cycle": 5,
+  "timestamp": "2026-07-05T23:23:17.241885+00:00",
   "portfolio": {
     "balance_usd": 21000.0,
     "equity": 21000.0,
@@ -57,82 +57,14 @@
   },
   "signals": {
     "BTC/USDT": {
-      "signal": "HOLD",
-      "confidence": 0.2,
-      "buy_score": 0.15,
-      "sell_score": 0.2,
-      "reasons": [
-        "No strong confluence"
-      ],
-      "indicators": {
-        "rsi": 52.55,
-        "macd_hist": -36.2594,
-        "bb_pct": 0.4558,
-        "stoch_k": 49.2,
-        "adx": 53.2
-      },
       "symbol": "BTC/USDT",
-      "price": 62777.3,
-      "timestamp": "2026-07-05T22:45:09.839859+00:00"
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
     },
     "ETH/USDT": {
-      "signal": "HOLD",
-      "confidence": 0.38,
-      "buy_score": 0.15,
-      "sell_score": 0.38,
-      "reasons": [
-        "No strong confluence"
-      ],
-      "indicators": {
-        "rsi": 63.68,
-        "macd_hist": -0.1442,
-        "bb_pct": 0.7539,
-        "stoch_k": 56.7,
-        "adx": 46.4
-      },
       "symbol": "ETH/USDT",
-      "price": 1780.56,
-      "timestamp": "2026-07-05T23:02:18.377412+00:00"
-    },
-    "stock:AAPL": {
-      "symbol": "AAPL",
-      "signal": "SELL",
-      "confidence": 0.48,
-      "price": 308.22,
-      "timestamp": "2026-07-05T23:44:21.978012+00:00",
-      "asset_type": "stock",
-      "trade_blocked": "No open position in AAPL to sell \u2014 skipping naked short"
-    },
-    "stock:TSLA": {
-      "symbol": "TSLA",
-      "signal": "HOLD",
-      "confidence": 0.33,
-      "price": 392.82,
-      "timestamp": "2026-07-05T23:44:22.702174+00:00",
-      "asset_type": "stock"
-    },
-    "stock:SPY": {
-      "symbol": "SPY",
-      "signal": "HOLD",
-      "confidence": 0.1,
-      "price": 744.84,
-      "timestamp": "2026-07-05T23:44:23.362640+00:00",
-      "asset_type": "stock"
-    },
-    "bet:soccer_epl": {
-      "sport": "soccer_epl",
-      "signal": "SKIP",
-      "reason": "no odds data"
-    },
-    "bet:basketball_nba": {
-      "sport": "basketball_nba",
-      "signal": "SKIP",
-      "reason": "no odds data"
-    },
-    "bet:americanfootball_nfl": {
-      "sport": "americanfootball_nfl",
-      "signal": "SKIP",
-      "reason": "no odds data"
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
     }
   }
 }
