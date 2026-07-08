@@ -180,7 +180,10 @@ class StockExecutor:
 
         result = self._wallet.simulate_order(symbol, side, amount_usd, price, order_type="market")
         self._record_day_trade(symbol, side)
-        logger.info("Paper stock trade: %s %s %.6f shares @ $%.2f", side, symbol, result["filled_amount"], price)
+        if result.get("status") == "rejected":
+            logger.warning("Paper stock trade REJECTED: %s %s — %s", side, symbol, result.get("reason", "unknown"))
+        else:
+            logger.info("Paper stock trade: %s %s %.6f shares @ $%.2f", side, symbol, result.get("filled_amount", 0), price)
         return result
 
     def _place_alpaca_market_order(self, symbol: str, side: str, amount_usd: float, price: float) -> Dict:
