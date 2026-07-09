@@ -1,12 +1,12 @@
 {
-  "cycle": 138,
-  "timestamp": "2026-07-09T03:16:50.357345+00:00",
+  "cycle": 139,
+  "timestamp": "2026-07-09T07:00:11.583127+00:00",
   "portfolio": {
-    "balance_usd": 21003.02,
-    "equity": 21003.02,
+    "balance_usd": 21003.06,
+    "equity": 21003.06,
     "return_pct": 0.01,
     "open_positions": 3,
-    "unrealized_pnl": 5.73,
+    "unrealized_pnl": 8.73,
     "lanes": {
       "crypto": {
         "USDT": {
@@ -43,7 +43,7 @@
       "daily_trades": 0,
       "hourly_trades": 0,
       "consecutive_losses": 0,
-      "peak_equity": 21003.02,
+      "peak_equity": 21005.08,
       "last_trade_times": {}
     },
     "positions": [
@@ -52,24 +52,24 @@
         "side": "long",
         "asset_type": "crypto",
         "entry": 61659.914549999994,
-        "current": 61790.4,
-        "pnl": 2.11
+        "current": 61858.8,
+        "pnl": 3.22
       },
       {
         "symbol": "BTC/USDT",
         "side": "long",
         "asset_type": "crypto",
         "entry": 61660.014599999995,
-        "current": 61790.4,
-        "pnl": 1.9
+        "current": 61858.8,
+        "pnl": 2.9
       },
       {
         "symbol": "BTC/USDT",
         "side": "long",
         "asset_type": "crypto",
         "entry": 61660.114649999996,
-        "current": 61790.4,
-        "pnl": 1.71
+        "current": 61858.8,
+        "pnl": 2.61
       }
     ]
   },
@@ -87,49 +87,51 @@
   },
   "signals": {
     "BTC/USDT": {
-      "signal": "HOLD",
-      "confidence": 0.25,
-      "buy_score": 0.25,
-      "sell_score": 0.25,
+      "signal": "BUY",
+      "confidence": 0.45,
+      "buy_score": 0.45,
+      "sell_score": 0.0,
       "reasons": [
-        "No strong confluence"
+        "RSI oversold (29.2)",
+        "MACD bullish crossover"
       ],
       "indicators": {
-        "rsi": 25.87,
-        "macd_hist": -4.3471,
-        "bb_pct": 0.3468,
-        "stoch_k": 20.2,
-        "adx": 41.1
+        "rsi": 29.19,
+        "macd_hist": 40.685,
+        "bb_pct": 0.4372,
+        "stoch_k": 99.9,
+        "adx": 40.2
       },
       "symbol": "BTC/USDT",
-      "price": 61790.4,
-      "timestamp": "2026-07-09T02:10:49.626758+00:00"
+      "price": 61830.4,
+      "timestamp": "2026-07-09T05:30:59.580027+00:00",
+      "trade_blocked": "Stale data: 2830s old (limit 300s)"
     },
     "ETH/USDT": {
       "signal": "HOLD",
-      "confidence": 0.38,
-      "buy_score": 0.38,
-      "sell_score": 0.15,
+      "confidence": 0.2,
+      "buy_score": 0.2,
+      "sell_score": 0.08,
       "reasons": [
         "No strong confluence"
       ],
       "indicators": {
-        "rsi": 39.99,
-        "macd_hist": 1.2847,
-        "bb_pct": 0.2729,
-        "stoch_k": 45.8,
-        "adx": 42.3
+        "rsi": 49.68,
+        "macd_hist": 1.88,
+        "bb_pct": 0.8065,
+        "stoch_k": 88.8,
+        "adx": 40.0
       },
       "symbol": "ETH/USDT",
-      "price": 1732.76,
-      "timestamp": "2026-07-09T02:42:44.526425+00:00"
+      "price": 1741.75,
+      "timestamp": "2026-07-09T06:18:11.227656+00:00"
     },
     "stock:AAPL": {
       "symbol": "AAPL",
       "signal": "HOLD",
       "confidence": 0.3,
       "price": 313.26,
-      "timestamp": "2026-07-09T03:16:47.392519+00:00",
+      "timestamp": "2026-07-09T06:34:58.799272+00:00",
       "asset_type": "stock"
     },
     "stock:TSLA": {
@@ -137,7 +139,7 @@
       "signal": "HOLD",
       "confidence": 0.33,
       "price": 393.87,
-      "timestamp": "2026-07-09T03:16:48.135504+00:00",
+      "timestamp": "2026-07-09T06:34:59.493444+00:00",
       "asset_type": "stock"
     },
     "stock:SPY": {
@@ -145,7 +147,7 @@
       "signal": "HOLD",
       "confidence": 0.05,
       "price": 745.29,
-      "timestamp": "2026-07-09T03:16:48.705679+00:00",
+      "timestamp": "2026-07-09T06:35:00.112621+00:00",
       "asset_type": "stock"
     },
     "bet:soccer_epl": {
