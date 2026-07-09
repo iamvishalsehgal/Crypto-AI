@@ -1,23 +1,18 @@
 {
-  "cycle": 136,
-  "timestamp": "2026-07-08T22:43:53.549074+00:00",
+  "cycle": 5,
+  "timestamp": "2026-07-08T23:29:39.409487+00:00",
   "portfolio": {
-    "balance_usd": 21003.02,
-    "equity": 21003.02,
-    "return_pct": 0.01,
-    "open_positions": 3,
-    "unrealized_pnl": 5.73,
+    "balance_usd": 21000.0,
+    "equity": 21000.0,
+    "return_pct": 0.0,
+    "open_positions": 0,
+    "unrealized_pnl": 0,
     "lanes": {
       "crypto": {
         "USDT": {
-          "free": 7290.0,
+          "free": 10000.0,
           "used": 0.0,
-          "total": 7290.0
-        },
-        "BTC": {
-          "free": 0.043906741273977645,
-          "used": 0.0,
-          "total": 0.043906741273977645
+          "total": 10000.0
         }
       },
       "stock": {
@@ -43,40 +38,15 @@
       "daily_trades": 0,
       "hourly_trades": 0,
       "consecutive_losses": 0,
-      "peak_equity": 21003.02,
+      "peak_equity": 21000.0,
       "last_trade_times": {}
     },
-    "positions": [
-      {
-        "symbol": "BTC/USDT",
-        "side": "long",
-        "asset_type": "crypto",
-        "entry": 61659.914549999994,
-        "current": 61790.4,
-        "pnl": 2.11
-      },
-      {
-        "symbol": "BTC/USDT",
-        "side": "long",
-        "asset_type": "crypto",
-        "entry": 61660.014599999995,
-        "current": 61790.4,
-        "pnl": 1.9
-      },
-      {
-        "symbol": "BTC/USDT",
-        "side": "long",
-        "asset_type": "crypto",
-        "entry": 61660.114649999996,
-        "current": 61790.4,
-        "pnl": 1.71
-      }
-    ]
+    "positions": []
   },
   "pnl": {
-    "total_trades": 3,
+    "total_trades": 0,
     "closed_trades": 0,
-    "open_trades": 3,
+    "open_trades": 0,
     "total_pnl": 0,
     "win_rate_pct": 0.0,
     "avg_win": 0,
@@ -87,86 +57,14 @@
   },
   "signals": {
     "BTC/USDT": {
-      "signal": "BUY",
-      "confidence": 0.48,
-      "buy_score": 0.48,
-      "sell_score": 0.25,
-      "reasons": [
-        "RSI oversold (25.9)",
-        "Stoch oversold (K=17)"
-      ],
-      "indicators": {
-        "rsi": 25.87,
-        "macd_hist": -92.8338,
-        "bb_pct": 0.2645,
-        "stoch_k": 16.7,
-        "adx": 40.9
-      },
       "symbol": "BTC/USDT",
-      "price": 61790.4,
-      "timestamp": "2026-07-08T22:43:41.437989+00:00",
-      "safety_warnings": [
-        "Opening opposite position in BTC/USDT (has existing)"
-      ],
-      "trade_rejected": "Max open trades reached (3/3)"
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
     },
     "ETH/USDT": {
-      "signal": "HOLD",
-      "confidence": 0.38,
-      "buy_score": 0.38,
-      "sell_score": 0.15,
-      "reasons": [
-        "No strong confluence"
-      ],
-      "indicators": {
-        "rsi": 38.84,
-        "macd_hist": 0.1136,
-        "bb_pct": 0.2812,
-        "stoch_k": 45.3,
-        "adx": 44.8
-      },
       "symbol": "ETH/USDT",
-      "price": 1732.64,
-      "timestamp": "2026-07-08T22:43:45.464715+00:00"
-    },
-    "stock:AAPL": {
-      "symbol": "AAPL",
-      "signal": "HOLD",
-      "confidence": 0.3,
-      "price": 313.26,
-      "timestamp": "2026-07-08T22:43:50.177102+00:00",
-      "asset_type": "stock"
-    },
-    "stock:TSLA": {
-      "symbol": "TSLA",
-      "signal": "HOLD",
-      "confidence": 0.33,
-      "price": 393.87,
-      "timestamp": "2026-07-08T22:43:50.799044+00:00",
-      "asset_type": "stock"
-    },
-    "stock:SPY": {
-      "symbol": "SPY",
-      "signal": "HOLD",
-      "confidence": 0.05,
-      "price": 745.29,
-      "timestamp": "2026-07-08T22:43:51.421251+00:00",
-      "asset_type": "stock"
-    },
-    "bet:soccer_epl": {
-      "sport": "soccer_epl",
-      "signal": "SKIP",
-      "reason": "no odds data"
-    },
-    "bet:basketball_nba": {
-      "sport": "basketball_nba",
-      "signal": "SKIP",
-      "reason": "no odds data"
-    },
-    "bet:americanfootball_nfl": {
-      "sport": "americanfootball_nfl",
-      "signal": "SKIP",
-      "reason": "no odds data"
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
     }
   }
 }
