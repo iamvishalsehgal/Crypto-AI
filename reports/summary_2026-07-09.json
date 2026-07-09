@@ -1,12 +1,12 @@
 {
-  "cycle": 61,
-  "timestamp": "2026-07-09T18:56:21.294638+00:00",
+  "cycle": 5,
+  "timestamp": "2026-07-09T19:06:27.057908+00:00",
   "portfolio": {
-    "balance_usd": 21001.22,
-    "equity": 21001.22,
-    "return_pct": 0.01,
-    "open_positions": 1,
-    "unrealized_pnl": 2.22,
+    "balance_usd": 21000.0,
+    "equity": 21000.0,
+    "return_pct": 0.0,
+    "open_positions": 0,
+    "unrealized_pnl": 0,
     "lanes": {
       "crypto": {
         "USDT": {
@@ -17,14 +17,9 @@
       },
       "stock": {
         "USD": {
-          "free": 10999.0,
+          "free": 10000.0,
           "used": 0.0,
-          "total": 10999.0
-        },
-        "AAPL": {
-          "free": -3.1750064361512,
-          "used": 0.0,
-          "total": -3.1750064361512
+          "total": 10000.0
         }
       },
       "bet": {
@@ -43,24 +38,15 @@
       "daily_trades": 0,
       "hourly_trades": 0,
       "consecutive_losses": 0,
-      "peak_equity": 21003.5,
+      "peak_equity": 21000.0,
       "last_trade_times": {}
     },
-    "positions": [
-      {
-        "symbol": "AAPL",
-        "side": "short",
-        "asset_type": "stock",
-        "entry": 314.9599914550781,
-        "current": 314.260009765625,
-        "pnl": 2.22
-      }
-    ]
+    "positions": []
   },
   "pnl": {
-    "total_trades": 1,
+    "total_trades": 0,
     "closed_trades": 0,
-    "open_trades": 1,
+    "open_trades": 0,
     "total_pnl": 0,
     "win_rate_pct": 0.0,
     "avg_win": 0,
@@ -71,82 +57,14 @@
   },
   "signals": {
     "BTC/USDT": {
-      "signal": "HOLD",
-      "confidence": 0.2,
-      "buy_score": 0.2,
-      "sell_score": 0.08,
-      "reasons": [
-        "No strong confluence"
-      ],
-      "indicators": {
-        "rsi": 45.52,
-        "macd_hist": 52.262,
-        "bb_pct": 0.7931,
-        "stoch_k": 83.7,
-        "adx": 30.5
-      },
       "symbol": "BTC/USDT",
-      "price": 61890.9,
-      "timestamp": "2026-07-09T18:56:13.500574+00:00"
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
     },
     "ETH/USDT": {
-      "signal": "HOLD",
-      "confidence": 0.2,
-      "buy_score": 0.2,
-      "sell_score": 0.0,
-      "reasons": [
-        "No strong confluence"
-      ],
-      "indicators": {
-        "rsi": 52.3,
-        "macd_hist": 0.4719,
-        "bb_pct": 0.6325,
-        "stoch_k": 42.2,
-        "adx": 24.0
-      },
       "symbol": "ETH/USDT",
-      "price": 1747.11,
-      "timestamp": "2026-07-09T18:56:13.883543+00:00"
-    },
-    "stock:AAPL": {
-      "symbol": "AAPL",
-      "signal": "SELL",
-      "confidence": 0.53,
-      "price": 314.27,
-      "timestamp": "2026-07-09T18:56:19.980407+00:00",
-      "asset_type": "stock",
-      "trade_blocked": "Already have short position in AAPL \u2014 no stacking"
-    },
-    "stock:TSLA": {
-      "symbol": "TSLA",
-      "signal": "HOLD",
-      "confidence": 0.115,
-      "price": 407.49,
-      "timestamp": "2026-07-09T18:56:20.525681+00:00",
-      "asset_type": "stock"
-    },
-    "stock:SPY": {
-      "symbol": "SPY",
-      "signal": "HOLD",
-      "confidence": 0.125,
-      "price": 751.01,
-      "timestamp": "2026-07-09T18:56:20.873977+00:00",
-      "asset_type": "stock"
-    },
-    "bet:soccer_epl": {
-      "sport": "soccer_epl",
-      "signal": "SKIP",
-      "reason": "no odds data"
-    },
-    "bet:basketball_nba": {
-      "sport": "basketball_nba",
-      "signal": "SKIP",
-      "reason": "no odds data"
-    },
-    "bet:americanfootball_nfl": {
-      "sport": "americanfootball_nfl",
-      "signal": "SKIP",
-      "reason": "no odds data"
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
     }
   }
 }
