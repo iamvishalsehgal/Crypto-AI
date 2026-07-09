@@ -377,15 +377,23 @@ class AssetRouter:
                 # Add position market value for lanes whose balance excludes it.
                 # Alpaca live returns equity=total (includes position value), so
                 # only add for paper mode. Paper wallets report cash-only
-                # so we must add position cost basis + unrealized PnL.
+                # so we must add position value. SHORT positions are a
+                # liability (proceeds already in cash) → subtract buyback cost.
+                def _pos_value(pos: Dict) -> float:
+                    base = pos.get("base_amount", 0) or pos.get("contracts", 0)
+                    price = pos.get("current_price", pos.get("entry_price", 0))
+                    side = (pos.get("side") or "long").lower()
+                    if side in ("short", "sell"):
+                        return -base * price
+                    return base * price
+
                 if asset_type == AssetType.STOCK:
                     if getattr(executor, "paper_mode", True):
                         for pos in executor.get_positions():
-                            total_usd += pos.get("base_amount", 0) * pos.get("current_price", pos.get("entry_price", 0))
+                            total_usd += _pos_value(pos)
                 else:
                     for pos in executor.get_positions():
-                        base = pos.get("base_amount", 0) or pos.get("contracts", 0)
-                        total_usd += base * pos.get("current_price", pos.get("entry_price", 0))
+                        total_usd += _pos_value(pos)
             except Exception as exc:
                 logger.warning("Balance fetch failed for %s: %s", asset_type.value, exc)
                 lanes[asset_type.value] = {"error": str(exc)}
@@ -462,14 +470,21 @@ class AssetRouter:
                         lane_usd += amounts["total"]
                 # Add position market value for lanes where balance is cash-only.
                 # Paper wallets report cash-only; live Alpaca returns equity=total.
+                # SHORT positions are a liability → subtract buyback cost.
+                def _pv(pos: Dict) -> float:
+                    base = pos.get("base_amount", 0) or pos.get("contracts", 0)
+                    price = pos.get("current_price", pos.get("entry_price", 0))
+                    if (pos.get("side") or "long").lower() in ("short", "sell"):
+                        return -base * price
+                    return base * price
+
                 if asset_type == AssetType.STOCK:
                     if getattr(executor, "paper_mode", True):
                         for pos in executor.get_positions():
-                            lane_usd += pos.get("base_amount", 0) * pos.get("current_price", pos.get("entry_price", 0))
+                            lane_usd += _pv(pos)
                 else:
                     for pos in executor.get_positions():
-                        base = pos.get("base_amount", 0) or pos.get("contracts", 0)
-                        lane_usd += base * pos.get("current_price", pos.get("entry_price", 0))
+                        lane_usd += _pv(pos)
                 actual[asset_type.value] = round(lane_usd, 2)
             except Exception as exc:
                 logger.warning("Balance fetch failed for %s allocation report: %s", asset_type.value, exc)
