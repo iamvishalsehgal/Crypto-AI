@@ -329,7 +329,7 @@ class PaperWallet:
                     current = pos["entry_price"]
                 entry["current_price"] = current
                 pnl = (current - pos["entry_price"]) * pos.get("base_amount", 0)
-                if pos.get("side") == "sell":
+                if pos.get("side") in ("sell", "short"):
                     pnl = -pnl
                 entry["unrealized_pnl"] = pnl
             positions.append(entry)
@@ -352,8 +352,10 @@ class PaperWallet:
     def total_equity(self, price_provider=None) -> float:
         """Total portfolio value: free balance + position mark-to-market.
 
-        When *price_provider* is given it is used for current prices;
-        otherwise falls back to cost basis (entry price).
+        Long positions add ``base * price``. Short positions are a
+        liability: the sale proceeds are already in the cash balance, so
+        equity must SUBTRACT the cost to buy back (``base * price``).
+        Net short P&L = proceeds_received - current_buyback_cost.
         """
         equity = self._balances.get(self.base_currency, 0.0)
         for pos in self._positions:
@@ -365,7 +367,10 @@ class PaperWallet:
                     price = pos.get("entry_price", 0)
             else:
                 price = pos.get("entry_price", 0)
-            equity += base * price
+            if pos.get("side") in ("short", "sell"):
+                equity -= base * price   # liability to buy back
+            else:
+                equity += base * price   # long holding value
         return equity
 
     def add_balance(self, asset: str, amount: float) -> None:

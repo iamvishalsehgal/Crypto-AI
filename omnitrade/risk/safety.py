@@ -339,12 +339,23 @@ class SafetyGuard:
         existing = [p for p in positions if p.get("symbol") == symbol]
         warnings = []
 
+        # Normalize order side (buy/sell) and position side (long/short)
+        # to a common direction so stacking is detected across naming.
+        def _dir(s: str) -> str:
+            s = (s or "").lower()
+            if s in ("buy", "long"):
+                return "long"
+            if s in ("sell", "short"):
+                return "short"
+            return s
+
+        want = _dir(side)
         if existing:
-            same_side = [p for p in existing if p.get("side") == side]
+            same_side = [p for p in existing if _dir(p.get("side", "")) == want]
             if same_side:
                 return SafetyVerdict(
                     False,
-                    f"Already have {side} position in {symbol} — no stacking",
+                    f"Already have {want} position in {symbol} — no stacking",
                 )
             warnings.append(f"Opening opposite position in {symbol} (has existing)")
 

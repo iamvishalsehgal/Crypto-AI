@@ -489,7 +489,15 @@ def make_strategy(tech: TechnicalFeatures, ensemble: EnsembleVoter):
         prev_dict = features.iloc[-2].to_dict()
         sig = SignalGenerator.generate(latest_dict, prev_dict)
 
-        if sig["signal"] == "BUY" and sig["confidence"] >= BACKTEST_MIN_CONFIDENCE and not _state["in_position"]:
+        # ── Trend filter: only BUY in uptrend (price > SMA50), only
+        # SELL/short in downtrend. Prevents catching falling knives in
+        # choppy/bearish regimes (the main ETH loss source). ──
+        closes = data["close"].iloc[max(0, idx - 49): idx + 1]
+        sma = float(closes.mean()) if len(closes) > 0 else price
+        uptrend = price >= sma
+
+        if (sig["signal"] == "BUY" and sig["confidence"] >= BACKTEST_MIN_CONFIDENCE
+                and not _state["in_position"] and uptrend):
             amount = BACKTEST_STARTING_BALANCE * BACKTEST_POSITION_SIZE_PCT / price
             _state["in_position"] = True
             _state["entry_price"] = price
