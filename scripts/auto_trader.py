@@ -1171,6 +1171,39 @@ class AutoTrader:
                 else:
                     self.circuit.record_failure()
 
+        # ── 5. Stock position SL/TP management (mirrors crypto run_cycle) ──
+        # Without this the stock lane can only exit on an opposite signal,
+        # leaving shorts/longs stuck for hours. check_positions is side-aware.
+        try:
+            from omnitrade.config.asset_types import AssetType as _AT
+            stock_exec = self.router._executors.get(_AT.STOCK)
+            if stock_exec is not None:
+                stock_positions = [
+                    p for p in stock_exec.get_positions() if p.get("symbol") == ticker
+                ]
+                if stock_positions:
+                    actions = self.risk.check_positions(stock_positions, {ticker: price})
+                    for action in actions:
+                        close_result = stock_exec.close_position(action["symbol"])
+                        if close_result.get("status") == "filled":
+                            exit_price = close_result.get("price", price)
+                            closed = self.pnl.record_exit(action["symbol"], exit_price)
+                            pnl_val = closed.pnl if closed else 0
+                            if closed:
+                                self.risk.record_return(closed.pnl_pct / 100.0)
+                            self.safety.record_trade(
+                                action["symbol"], close_result.get("fee", 0),
+                                is_loss=pnl_val < 0,
+                            )
+                            close_result["pnl"] = round(pnl_val, 2)
+                            append_trade_csv(close_result)
+                            logger.info(
+                                "  EXIT %s %s → P&L $%.2f [%s]",
+                                action["symbol"], action["action"], pnl_val, action["action"],
+                            )
+        except Exception as exc:
+            logger.warning("Stock SL/TP check failed for %s: %s", ticker, exc)
+
         return sig
 
     def run_betting_cycle(self) -> List[dict]:
