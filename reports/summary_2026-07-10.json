@@ -1,6 +1,6 @@
 {
-  "cycle": 2,
-  "timestamp": "2026-07-10T12:01:44.737546+00:00",
+  "cycle": 5,
+  "timestamp": "2026-07-10T12:15:16.596947+00:00",
   "portfolio": {
     "balance_usd": 21000.0,
     "equity": 21000.0,
@@ -57,85 +57,14 @@
   },
   "signals": {
     "BTC/USDT": {
-      "signal": "HOLD",
-      "confidence": 0.48,
-      "buy_score": 0.25,
-      "sell_score": 0.48,
-      "reasons": [
-        "RSI overbought (92.1)",
-        "Stoch overbought (K=100)"
-      ],
-      "indicators": {
-        "rsi": 92.12,
-        "macd_hist": 132.8638,
-        "bb_pct": 0.84,
-        "stoch_k": 100.0,
-        "adx": 39.4
-      },
       "symbol": "BTC/USDT",
-      "price": 63730.0,
-      "timestamp": "2026-07-10T12:01:34.190387+00:00",
-      "trend_blocked": "SELL blocked: price 63730.00 > SMA20 62638.43 (uptrend)"
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
     },
     "ETH/USDT": {
-      "signal": "HOLD",
-      "confidence": 0.45,
-      "buy_score": 0.25,
-      "sell_score": 0.45,
-      "reasons": [
-        "RSI overbought (80.1)",
-        "BB overbought (1.00)"
-      ],
-      "indicators": {
-        "rsi": 80.08,
-        "macd_hist": 3.7155,
-        "bb_pct": 1.001,
-        "stoch_k": 34.4,
-        "adx": 29.1
-      },
       "symbol": "ETH/USDT",
-      "price": 1788.6,
-      "timestamp": "2026-07-10T12:01:37.460699+00:00",
-      "trend_blocked": "SELL blocked: price 1788.60 > SMA20 1758.93 (uptrend)"
-    },
-    "stock:AAPL": {
-      "symbol": "AAPL",
-      "signal": "HOLD",
-      "confidence": 0.65,
-      "price": 316.18,
-      "timestamp": "2026-07-10T12:01:43.717311+00:00",
-      "asset_type": "stock"
-    },
-    "stock:TSLA": {
-      "symbol": "TSLA",
-      "signal": "HOLD",
-      "confidence": 0.115,
-      "price": 406.54,
-      "timestamp": "2026-07-10T12:01:44.062173+00:00",
-      "asset_type": "stock"
-    },
-    "stock:SPY": {
-      "symbol": "SPY",
-      "signal": "HOLD",
-      "confidence": 0.165,
-      "price": 751.65,
-      "timestamp": "2026-07-10T12:01:44.404295+00:00",
-      "asset_type": "stock"
-    },
-    "bet:soccer_epl": {
-      "sport": "soccer_epl",
-      "signal": "SKIP",
-      "reason": "no odds data"
-    },
-    "bet:basketball_nba": {
-      "sport": "basketball_nba",
-      "signal": "SKIP",
-      "reason": "no odds data"
-    },
-    "bet:americanfootball_nfl": {
-      "sport": "americanfootball_nfl",
-      "signal": "SKIP",
-      "reason": "no odds data"
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
     }
   }
 }
