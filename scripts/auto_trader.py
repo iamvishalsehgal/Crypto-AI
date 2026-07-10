@@ -82,6 +82,7 @@ BACKTEST_POSITION_SIZE_PCT = 0.05
 BACKTEST_MIN_CONFIDENCE = 0.30
 BACKTEST_STOP_LOSS = 0.02   # 2% hard stop per position
 BACKTEST_TAKE_PROFIT = 0.04  # 4% profit target per position
+TREND_BAND_PCT = 0.02       # 2% SMA20 band — only block STRONG counter-trend
 
 
 def ensure_dirs() -> None:
@@ -963,19 +964,20 @@ class AutoTrader:
         sig["price"] = round(price, 2)
         sig["timestamp"] = now_iso
 
-        # ── 3b. Trend filter — don't fight the trend ──
-        # Only BUY in uptrend (price >= SMA20), only SHORT in downtrend.
-        # Shorting overbought RSI in an uptrend was the main loss source
-        # (ETH short −$9: RSI 73 overbought but ETH kept rising).
+        # ── 3b. Trend filter — band, not hard line ──
+        # Only block STRONG counter-trend (>2% past SMA20). Near-SMA
+        # mean-reversion fades are allowed. Hard-line filter blocked
+        # ALL trades (mean-reversion signals rarely align with trend).
         try:
             closes = ohlcv["close"].tail(20)
             sma20 = float(closes.mean()) if len(closes) else price
-            if sig["signal"] == "BUY" and price < sma20:
-                sig["trend_blocked"] = f"BUY blocked: price {price:.2f} < SMA20 {sma20:.2f} (downtrend)"
+            band = sma20 * TREND_BAND_PCT
+            if sig["signal"] == "BUY" and price < sma20 - band:
+                sig["trend_blocked"] = f"BUY blocked: price {price:.2f} << SMA20 {sma20:.2f} (strong downtrend)"
                 logger.info("  TREND-BLOCK %s", sig["trend_blocked"])
                 sig["signal"] = "HOLD"
-            elif sig["signal"] == "SELL" and price > sma20:
-                sig["trend_blocked"] = f"SELL blocked: price {price:.2f} > SMA20 {sma20:.2f} (uptrend)"
+            elif sig["signal"] == "SELL" and price > sma20 + band:
+                sig["trend_blocked"] = f"SELL blocked: price {price:.2f} >> SMA20 {sma20:.2f} (strong uptrend)"
                 logger.info("  TREND-BLOCK %s", sig["trend_blocked"])
                 sig["signal"] = "HOLD"
         except Exception:
@@ -1132,15 +1134,16 @@ class AutoTrader:
             "asset_type": "stock",
         }
 
-        # Trend filter: only BUY in uptrend, only SHORT in downtrend (SMA20).
+        # Trend filter: band, not hard line — block only STRONG counter-trend.
         try:
             closes = ohlcv["close"].tail(20)
             sma20 = float(closes.mean()) if len(closes) else price
-            if sig["signal"] == "BUY" and price < sma20:
-                logger.info("  TREND-BLOCK BUY %s: price %.2f < SMA20 %.2f", ticker, price, sma20)
+            band = sma20 * TREND_BAND_PCT
+            if sig["signal"] == "BUY" and price < sma20 - band:
+                logger.info("  TREND-BLOCK BUY %s: price %.2f << SMA20 %.2f", ticker, price, sma20)
                 sig["signal"] = "HOLD"
-            elif sig["signal"] == "SELL" and price > sma20:
-                logger.info("  TREND-BLOCK SELL %s: price %.2f > SMA20 %.2f", ticker, price, sma20)
+            elif sig["signal"] == "SELL" and price > sma20 + band:
+                logger.info("  TREND-BLOCK SELL %s: price %.2f >> SMA20 %.2f", ticker, price, sma20)
                 sig["signal"] = "HOLD"
         except Exception:
             pass
