@@ -1,6 +1,6 @@
 {
-  "cycle": 2,
-  "timestamp": "2026-07-10T12:01:44.737546+00:00",
+  "cycle": 37,
+  "timestamp": "2026-07-10T16:17:43.839082+00:00",
   "portfolio": {
     "balance_usd": 21000.0,
     "equity": 21000.0,
@@ -67,59 +67,57 @@
       ],
       "indicators": {
         "rsi": 92.12,
-        "macd_hist": 132.8638,
-        "bb_pct": 0.84,
+        "macd_hist": 52.0025,
+        "bb_pct": 0.7268,
         "stoch_k": 100.0,
-        "adx": 39.4
+        "adx": 44.1
       },
       "symbol": "BTC/USDT",
       "price": 63730.0,
-      "timestamp": "2026-07-10T12:01:34.190387+00:00",
-      "trend_blocked": "SELL blocked: price 63730.00 > SMA20 62638.43 (uptrend)"
+      "timestamp": "2026-07-10T16:05:57.458237+00:00",
+      "trend_blocked": "SELL blocked: price 63730.00 > SMA20 63003.46 (uptrend)"
     },
     "ETH/USDT": {
       "signal": "HOLD",
-      "confidence": 0.45,
+      "confidence": 0.33,
       "buy_score": 0.25,
-      "sell_score": 0.45,
+      "sell_score": 0.33,
       "reasons": [
-        "RSI overbought (80.1)",
-        "BB overbought (1.00)"
+        "No strong confluence"
       ],
       "indicators": {
-        "rsi": 80.08,
-        "macd_hist": 3.7155,
-        "bb_pct": 1.001,
-        "stoch_k": 34.4,
-        "adx": 29.1
+        "rsi": 74.8,
+        "macd_hist": 2.4497,
+        "bb_pct": 0.8346,
+        "stoch_k": 31.4,
+        "adx": 43.0
       },
       "symbol": "ETH/USDT",
-      "price": 1788.6,
-      "timestamp": "2026-07-10T12:01:37.460699+00:00",
-      "trend_blocked": "SELL blocked: price 1788.60 > SMA20 1758.93 (uptrend)"
+      "price": 1791.35,
+      "timestamp": "2026-07-10T16:17:35.221180+00:00"
     },
     "stock:AAPL": {
       "symbol": "AAPL",
       "signal": "HOLD",
-      "confidence": 0.65,
-      "price": 316.18,
-      "timestamp": "2026-07-10T12:01:43.717311+00:00",
+      "confidence": 0.1,
+      "price": 314.23,
+      "timestamp": "2026-07-10T16:17:40.891026+00:00",
       "asset_type": "stock"
     },
     "stock:TSLA": {
       "symbol": "TSLA",
       "signal": "HOLD",
-      "confidence": 0.115,
-      "price": 406.54,
-      "timestamp": "2026-07-10T12:01:44.062173+00:00",
+      "confidence": 0.225,
+      "price": 410.64,
+      "timestamp": "2026-07-10T16:17:42.330618+00:00",
       "asset_type": "stock"
     },
     "stock:SPY": {
       "symbol": "SPY",
       "signal": "HOLD",
       "confidence": 0.165,
-      "price": 751.65,
-      "timestamp": "2026-07-10T12:01:44.404295+00:00",
+      "price": 753.51,
+      "timestamp": "2026-07-10T16:17:42.992247+00:00",
       "asset_type": "stock"
     },
     "bet:soccer_epl": {
