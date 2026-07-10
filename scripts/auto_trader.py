@@ -963,6 +963,24 @@ class AutoTrader:
         sig["price"] = round(price, 2)
         sig["timestamp"] = now_iso
 
+        # ── 3b. Trend filter — don't fight the trend ──
+        # Only BUY in uptrend (price >= SMA20), only SHORT in downtrend.
+        # Shorting overbought RSI in an uptrend was the main loss source
+        # (ETH short −$9: RSI 73 overbought but ETH kept rising).
+        try:
+            closes = ohlcv["close"].tail(20)
+            sma20 = float(closes.mean()) if len(closes) else price
+            if sig["signal"] == "BUY" and price < sma20:
+                sig["trend_blocked"] = f"BUY blocked: price {price:.2f} < SMA20 {sma20:.2f} (downtrend)"
+                logger.info("  TREND-BLOCK %s", sig["trend_blocked"])
+                sig["signal"] = "HOLD"
+            elif sig["signal"] == "SELL" and price > sma20:
+                sig["trend_blocked"] = f"SELL blocked: price {price:.2f} > SMA20 {sma20:.2f} (uptrend)"
+                logger.info("  TREND-BLOCK %s", sig["trend_blocked"])
+                sig["signal"] = "HOLD"
+        except Exception:
+            pass
+
         # ── 4. Execute if actionable ──
         if sig["signal"] in ("BUY", "SELL") and sig["confidence"] >= 0.45:
             balance = self.executor.get_balance()
@@ -1113,6 +1131,19 @@ class AutoTrader:
             "timestamp": now_iso,
             "asset_type": "stock",
         }
+
+        # Trend filter: only BUY in uptrend, only SHORT in downtrend (SMA20).
+        try:
+            closes = ohlcv["close"].tail(20)
+            sma20 = float(closes.mean()) if len(closes) else price
+            if sig["signal"] == "BUY" and price < sma20:
+                logger.info("  TREND-BLOCK BUY %s: price %.2f < SMA20 %.2f", ticker, price, sma20)
+                sig["signal"] = "HOLD"
+            elif sig["signal"] == "SELL" and price > sma20:
+                logger.info("  TREND-BLOCK SELL %s: price %.2f > SMA20 %.2f", ticker, price, sma20)
+                sig["signal"] = "HOLD"
+        except Exception:
+            pass
 
         # 4. Execute if actionable
         if sig["signal"] in ("BUY", "SELL") and sig["confidence"] >= 0.45:
