@@ -1,29 +1,19 @@
 {
-  "last_updated": "2026-07-10T11:03:53.798006+00:00",
-  "cycle": 909,
+  "last_updated": "2026-07-10T10:01:55.940306+00:00",
+  "cycle": 3,
   "mode": "paper",
   "portfolio": {
-    "balance_usd": 20990.93,
-    "equity": 20990.93,
-    "return_pct": -0.04,
-    "open_positions": 3,
-    "unrealized_pnl": -7.04,
+    "balance_usd": 20999.0,
+    "equity": 20999.0,
+    "return_pct": -0.0,
+    "open_positions": 1,
+    "unrealized_pnl": 0.0,
     "lanes": {
       "crypto": {
         "USDT": {
-          "free": 11023.950025,
+          "free": 10000.0,
           "used": 0.0,
-          "total": 11023.950025
-        },
-        "BTC": {
-          "free": -0.007980316421860418,
-          "used": 0.0,
-          "total": -0.007980316421860418
-        },
-        "ETH": {
-          "free": -0.29592685676825303,
-          "used": 0.0,
-          "total": -0.29592685676825303
+          "total": 10000.0
         }
       },
       "stock": {
@@ -33,9 +23,9 @@
           "total": 10999.0
         },
         "AAPL": {
-          "free": -3.1600567591249438,
+          "free": -3.162755465762265,
           "used": 0.0,
-          "total": -3.1600567591249438
+          "total": -3.162755465762265
         }
       },
       "bet": {
@@ -54,40 +44,24 @@
       "daily_trades": 0,
       "hourly_trades": 0,
       "consecutive_losses": 0,
-      "peak_equity": 21000.7,
+      "peak_equity": 21000.0,
       "last_trade_times": {}
     },
     "positions": [
       {
-        "symbol": "BTC/USDT",
-        "side": "short",
-        "asset_type": "crypto",
-        "entry": 62654.157250000004,
-        "current": 63431.6,
-        "pnl": -6.2
-      },
-      {
-        "symbol": "ETH/USDT",
-        "side": "short",
-        "asset_type": "crypto",
-        "entry": 1774.0025550000003,
-        "current": 1779.72,
-        "pnl": -1.69
-      },
-      {
         "symbol": "AAPL",
         "side": "short",
         "asset_type": "stock",
-        "entry": 316.45001220703125,
+        "entry": 316.17999267578125,
         "current": 316.17999267578125,
-        "pnl": 0.85
+        "pnl": -0.0
       }
     ]
   },
   "pnl_summary": {
-    "total_trades": 3,
+    "total_trades": 1,
     "closed_trades": 0,
-    "open_trades": 3,
+    "open_trades": 1,
     "total_pnl": 0,
     "win_rate_pct": 0.0,
     "avg_win": 0,
@@ -98,54 +72,21 @@
   },
   "last_signals": {
     "BTC/USDT": {
-      "signal": "SELL",
-      "confidence": 0.48,
-      "buy_score": 0.25,
-      "sell_score": 0.48,
-      "reasons": [
-        "RSI overbought (90.0)",
-        "Stoch overbought (K=100)"
-      ],
-      "indicators": {
-        "rsi": 89.99,
-        "macd_hist": 127.2962,
-        "bb_pct": 0.7981,
-        "stoch_k": 100.0,
-        "adx": 37.3
-      },
       "symbol": "BTC/USDT",
-      "price": 63431.6,
-      "timestamp": "2026-07-10T11:03:42.469447+00:00",
-      "trade_blocked": "Already have short position in BTC/USDT \u2014 no stacking"
+      "signal": "ERROR",
+      "reason": "data fetch: bybit GET https://api-testnet.bybit.com/v5/market/instruments-info?category=spot 403 Forbidden {\n     error:The Amazon CloudFront distribution is configured to block access from your country.\n}"
     },
     "ETH/USDT": {
-      "signal": "SELL",
-      "confidence": 0.6,
-      "buy_score": 0.25,
-      "sell_score": 0.6,
-      "reasons": [
-        "RSI overbought (76.2)",
-        "BB overbought (0.97)",
-        "Stoch overbought (K=100)"
-      ],
-      "indicators": {
-        "rsi": 76.21,
-        "macd_hist": 3.0356,
-        "bb_pct": 0.9681,
-        "stoch_k": 100.0,
-        "adx": 22.1
-      },
       "symbol": "ETH/USDT",
-      "price": 1779.72,
-      "timestamp": "2026-07-10T11:03:44.467924+00:00",
-      "trade_blocked": "Already have short position in ETH/USDT \u2014 no stacking"
+      "signal": "ERROR",
+      "reason": "data fetch: bybit GET https://api-testnet.bybit.com/v5/market/instruments-info?category=spot 403 Forbidden {\n     error:The Amazon CloudFront distribution is configured to block access from your country.\n}"
     },
     "stock:AAPL": {
       "symbol": "AAPL",
       "signal": "SELL",
       "confidence": 0.65,
       "price": 316.18,
-      "timestamp": "2026-07-10T11:03:50.378456+00:00",
+      "timestamp": "2026-07-10T10:01:54.359060+00:00",
       "asset_type": "stock",
       "trade_blocked": "Already have short position in AAPL \u2014 no stacking"
     },
@@ -154,7 +95,7 @@
       "signal": "HOLD",
       "confidence": 0.115,
       "price": 406.54,
-      "timestamp": "2026-07-10T11:03:51.754205+00:00",
+      "timestamp": "2026-07-10T10:01:54.989467+00:00",
       "asset_type": "stock"
     },
     "stock:SPY": {
@@ -162,7 +103,7 @@
       "signal": "HOLD",
       "confidence": 0.165,
       "price": 751.65,
-      "timestamp": "2026-07-10T11:03:52.349932+00:00",
+      "timestamp": "2026-07-10T10:01:55.471439+00:00",
       "asset_type": "stock"
     },
     "bet:soccer_epl": {

@@ -1,40 +1,25 @@
 {
-  "cycle": 909,
-  "timestamp": "2026-07-10T11:03:53.800791+00:00",
+  "cycle": 2,
+  "timestamp": "2026-07-10T12:01:44.737546+00:00",
   "portfolio": {
-    "balance_usd": 20990.93,
-    "equity": 20990.93,
-    "return_pct": -0.04,
-    "open_positions": 3,
-    "unrealized_pnl": -7.04,
+    "balance_usd": 21000.0,
+    "equity": 21000.0,
+    "return_pct": 0.0,
+    "open_positions": 0,
+    "unrealized_pnl": 0,
     "lanes": {
       "crypto": {
         "USDT": {
-          "free": 11023.950025,
+          "free": 10000.0,
           "used": 0.0,
-          "total": 11023.950025
-        },
-        "BTC": {
-          "free": -0.007980316421860418,
-          "used": 0.0,
-          "total": -0.007980316421860418
-        },
-        "ETH": {
-          "free": -0.29592685676825303,
-          "used": 0.0,
-          "total": -0.29592685676825303
+          "total": 10000.0
         }
       },
       "stock": {
         "USD": {
-          "free": 10999.0,
+          "free": 10000.0,
           "used": 0.0,
-          "total": 10999.0
-        },
-        "AAPL": {
-          "free": -3.1600567591249438,
-          "used": 0.0,
-          "total": -3.1600567591249438
+          "total": 10000.0
         }
       },
       "bet": {
@@ -53,40 +38,15 @@
       "daily_trades": 0,
       "hourly_trades": 0,
       "consecutive_losses": 0,
-      "peak_equity": 21000.7,
+      "peak_equity": 21000.0,
       "last_trade_times": {}
     },
-    "positions": [
-      {
-        "symbol": "BTC/USDT",
-        "side": "short",
-        "asset_type": "crypto",
-        "entry": 62654.157250000004,
-        "current": 63431.6,
-        "pnl": -6.2
-      },
-      {
-        "symbol": "ETH/USDT",
-        "side": "short",
-        "asset_type": "crypto",
-        "entry": 1774.0025550000003,
-        "current": 1779.72,
-        "pnl": -1.69
-      },
-      {
-        "symbol": "AAPL",
-        "side": "short",
-        "asset_type": "stock",
-        "entry": 316.45001220703125,
-        "current": 316.17999267578125,
-        "pnl": 0.85
-      }
-    ]
+    "positions": []
   },
   "pnl": {
-    "total_trades": 3,
+    "total_trades": 0,
     "closed_trades": 0,
-    "open_trades": 3,
+    "open_trades": 0,
     "total_pnl": 0,
     "win_rate_pct": 0.0,
     "avg_win": 0,
@@ -97,63 +57,61 @@
   },
   "signals": {
     "BTC/USDT": {
-      "signal": "SELL",
+      "signal": "HOLD",
       "confidence": 0.48,
       "buy_score": 0.25,
       "sell_score": 0.48,
       "reasons": [
-        "RSI overbought (90.0)",
+        "RSI overbought (92.1)",
         "Stoch overbought (K=100)"
       ],
       "indicators": {
-        "rsi": 89.99,
-        "macd_hist": 127.2962,
-        "bb_pct": 0.7981,
+        "rsi": 92.12,
+        "macd_hist": 132.8638,
+        "bb_pct": 0.84,
         "stoch_k": 100.0,
-        "adx": 37.3
+        "adx": 39.4
       },
       "symbol": "BTC/USDT",
-      "price": 63431.6,
-      "timestamp": "2026-07-10T11:03:42.469447+00:00",
-      "trade_blocked": "Already have short position in BTC/USDT \u2014 no stacking"
+      "price": 63730.0,
+      "timestamp": "2026-07-10T12:01:34.190387+00:00",
+      "trend_blocked": "SELL blocked: price 63730.00 > SMA20 62638.43 (uptrend)"
     },
     "ETH/USDT": {
-      "signal": "SELL",
-      "confidence": 0.6,
+      "signal": "HOLD",
+      "confidence": 0.45,
       "buy_score": 0.25,
-      "sell_score": 0.6,
+      "sell_score": 0.45,
       "reasons": [
-        "RSI overbought (76.2)",
-        "BB overbought (0.97)",
-        "Stoch overbought (K=100)"
+        "RSI overbought (80.1)",
+        "BB overbought (1.00)"
       ],
       "indicators": {
-        "rsi": 76.21,
-        "macd_hist": 3.0356,
-        "bb_pct": 0.9681,
-        "stoch_k": 100.0,
-        "adx": 22.1
+        "rsi": 80.08,
+        "macd_hist": 3.7155,
+        "bb_pct": 1.001,
+        "stoch_k": 34.4,
+        "adx": 29.1
       },
       "symbol": "ETH/USDT",
-      "price": 1779.72,
-      "timestamp": "2026-07-10T11:03:44.467924+00:00",
-      "trade_blocked": "Already have short position in ETH/USDT \u2014 no stacking"
+      "price": 1788.6,
+      "timestamp": "2026-07-10T12:01:37.460699+00:00",
+      "trend_blocked": "SELL blocked: price 1788.60 > SMA20 1758.93 (uptrend)"
     },
     "stock:AAPL": {
       "symbol": "AAPL",
-      "signal": "SELL",
+      "signal": "HOLD",
       "confidence": 0.65,
       "price": 316.18,
-      "timestamp": "2026-07-10T11:03:50.378456+00:00",
-      "asset_type": "stock",
-      "trade_blocked": "Already have short position in AAPL \u2014 no stacking"
+      "timestamp": "2026-07-10T12:01:43.717311+00:00",
+      "asset_type": "stock"
     },
     "stock:TSLA": {
       "symbol": "TSLA",
       "signal": "HOLD",
       "confidence": 0.115,
       "price": 406.54,
-      "timestamp": "2026-07-10T11:03:51.754205+00:00",
+      "timestamp": "2026-07-10T12:01:44.062173+00:00",
       "asset_type": "stock"
     },
     "stock:SPY": {
@@ -161,7 +119,7 @@
       "signal": "HOLD",
       "confidence": 0.165,
       "price": 751.65,
-      "timestamp": "2026-07-10T11:03:52.349932+00:00",
+      "timestamp": "2026-07-10T12:01:44.404295+00:00",
       "asset_type": "stock"
     },
     "bet:soccer_epl": {
