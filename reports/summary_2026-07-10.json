@@ -1,23 +1,28 @@
 {
-  "cycle": 789,
-  "timestamp": "2026-07-10T09:03:51.218584+00:00",
+  "cycle": 849,
+  "timestamp": "2026-07-10T10:03:52.365316+00:00",
   "portfolio": {
-    "balance_usd": 20993.15,
-    "equity": 20993.15,
-    "return_pct": -0.03,
-    "open_positions": 2,
-    "unrealized_pnl": -5.35,
+    "balance_usd": 20992.28,
+    "equity": 20992.28,
+    "return_pct": -0.04,
+    "open_positions": 3,
+    "unrealized_pnl": -5.7,
     "lanes": {
       "crypto": {
         "USDT": {
-          "free": 10499.5,
+          "free": 11023.950025,
           "used": 0.0,
-          "total": 10499.5
+          "total": 11023.950025
         },
         "BTC": {
           "free": -0.007980316421860418,
           "used": 0.0,
           "total": -0.007980316421860418
+        },
+        "ETH": {
+          "free": -0.29592685676825303,
+          "used": 0.0,
+          "total": -0.29592685676825303
         }
       },
       "stock": {
@@ -61,6 +66,14 @@
         "pnl": -6.2
       },
       {
+        "symbol": "ETH/USDT",
+        "side": "short",
+        "asset_type": "crypto",
+        "entry": 1774.0025550000003,
+        "current": 1775.17,
+        "pnl": -0.35
+      },
+      {
         "symbol": "AAPL",
         "side": "short",
         "asset_type": "stock",
@@ -71,9 +84,9 @@
     ]
   },
   "pnl": {
-    "total_trades": 2,
+    "total_trades": 3,
     "closed_trades": 0,
-    "open_trades": 2,
+    "open_trades": 3,
     "total_pnl": 0,
     "win_rate_pct": 0.0,
     "avg_win": 0,
@@ -85,51 +98,53 @@
   "signals": {
     "BTC/USDT": {
       "signal": "SELL",
-      "confidence": 0.6,
+      "confidence": 0.48,
       "buy_score": 0.25,
-      "sell_score": 0.6,
+      "sell_score": 0.48,
       "reasons": [
         "RSI overbought (90.0)",
-        "BB overbought (0.87)",
         "Stoch overbought (K=100)"
       ],
       "indicators": {
         "rsi": 89.99,
-        "macd_hist": 173.7155,
-        "bb_pct": 0.8712,
+        "macd_hist": 151.4539,
+        "bb_pct": 0.8315,
         "stoch_k": 100.0,
-        "adx": 35.5
+        "adx": 36.5
       },
       "symbol": "BTC/USDT",
       "price": 63431.6,
-      "timestamp": "2026-07-10T09:03:41.565763+00:00",
+      "timestamp": "2026-07-10T10:03:41.989053+00:00",
       "trade_blocked": "Already have short position in BTC/USDT \u2014 no stacking"
     },
     "ETH/USDT": {
-      "signal": "HOLD",
-      "confidence": 0.3,
-      "buy_score": 0.125,
-      "sell_score": 0.3,
+      "signal": "SELL",
+      "confidence": 0.6,
+      "buy_score": 0.25,
+      "sell_score": 0.6,
       "reasons": [
-        "No strong confluence"
+        "RSI overbought (73.8)",
+        "BB overbought (0.97)",
+        "Stoch overbought (K=100)"
       ],
       "indicators": {
-        "rsi": 72.37,
-        "macd_hist": 2.6066,
-        "bb_pct": 1.0052,
-        "stoch_k": 100.0,
-        "adx": 18.3
+        "rsi": 73.79,
+        "macd_hist": 2.7532,
+        "bb_pct": 0.9708,
+        "stoch_k": 99.7,
+        "adx": 20.0
       },
       "symbol": "ETH/USDT",
-      "price": 1772.71,
-      "timestamp": "2026-07-10T09:03:42.825696+00:00"
+      "price": 1775.17,
+      "timestamp": "2026-07-10T10:03:43.969469+00:00",
+      "trade_blocked": "Already have short position in ETH/USDT \u2014 no stacking"
     },
     "stock:AAPL": {
       "symbol": "AAPL",
       "signal": "SELL",
       "confidence": 0.65,
       "price": 316.18,
-      "timestamp": "2026-07-10T09:03:49.076251+00:00",
+      "timestamp": "2026-07-10T10:03:49.904382+00:00",
       "asset_type": "stock",
       "trade_blocked": "Already have short position in AAPL \u2014 no stacking"
     },
@@ -138,7 +153,7 @@
       "signal": "HOLD",
       "confidence": 0.115,
       "price": 406.54,
-      "timestamp": "2026-07-10T09:03:50.041751+00:00",
+      "timestamp": "2026-07-10T10:03:50.973013+00:00",
       "asset_type": "stock"
     },
     "stock:SPY": {
@@ -146,7 +161,7 @@
       "signal": "HOLD",
       "confidence": 0.165,
       "price": 751.65,
-      "timestamp": "2026-07-10T09:03:50.443189+00:00",
+      "timestamp": "2026-07-10T10:03:51.298709+00:00",
       "asset_type": "stock"
     },
     "bet:soccer_epl": {
