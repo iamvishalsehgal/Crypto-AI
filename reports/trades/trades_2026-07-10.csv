@@ -1,0 +1,2 @@
+timestamp,symbol,side,price,filled_amount,fee,status,pnl,balance_after
+2026-07-10T09:57:55.377153+00:00,AAPL,sell,316.17999267578125,3.162755465762265,1.0,filled,,21000.0
