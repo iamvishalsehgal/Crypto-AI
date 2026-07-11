@@ -964,10 +964,11 @@ class AutoTrader:
         sig["price"] = round(price, 2)
         sig["timestamp"] = now_iso
 
-        # ── 3b. Trend filter — band, not hard line ──
-        # Only block STRONG counter-trend (>2% past SMA20). Near-SMA
-        # mean-reversion fades are allowed. Hard-line filter blocked
-        # ALL trades (mean-reversion signals rarely align with trend).
+        # ── 3b. Trend filter — ASYMMETRIC (evidence-based) ──
+        # Live data: every SHORT lost (BTC −$55, ETH −$30) — shorting
+        # RSI-overbought into a rising crypto market. Longs ride the drift,
+        # shorts fight it. So: LONG permissive (block only strong downtrend),
+        # SHORT strict (only in confirmed downtrend, price < SMA20 - band).
         try:
             closes = ohlcv["close"].tail(20)
             sma20 = float(closes.mean()) if len(closes) else price
@@ -976,8 +977,8 @@ class AutoTrader:
                 sig["trend_blocked"] = f"BUY blocked: price {price:.2f} << SMA20 {sma20:.2f} (strong downtrend)"
                 logger.info("  TREND-BLOCK %s", sig["trend_blocked"])
                 sig["signal"] = "HOLD"
-            elif sig["signal"] == "SELL" and price > sma20 + band:
-                sig["trend_blocked"] = f"SELL blocked: price {price:.2f} >> SMA20 {sma20:.2f} (strong uptrend)"
+            elif sig["signal"] == "SELL" and price >= sma20 - band:
+                sig["trend_blocked"] = f"SELL blocked: price {price:.2f} not in confirmed downtrend (SMA20 {sma20:.2f})"
                 logger.info("  TREND-BLOCK %s", sig["trend_blocked"])
                 sig["signal"] = "HOLD"
         except Exception:
@@ -1134,7 +1135,7 @@ class AutoTrader:
             "asset_type": "stock",
         }
 
-        # Trend filter: band, not hard line — block only STRONG counter-trend.
+        # Trend filter: ASYMMETRIC — long permissive, short strict (downtrend only).
         try:
             closes = ohlcv["close"].tail(20)
             sma20 = float(closes.mean()) if len(closes) else price
@@ -1142,8 +1143,8 @@ class AutoTrader:
             if sig["signal"] == "BUY" and price < sma20 - band:
                 logger.info("  TREND-BLOCK BUY %s: price %.2f << SMA20 %.2f", ticker, price, sma20)
                 sig["signal"] = "HOLD"
-            elif sig["signal"] == "SELL" and price > sma20 + band:
-                logger.info("  TREND-BLOCK SELL %s: price %.2f >> SMA20 %.2f", ticker, price, sma20)
+            elif sig["signal"] == "SELL" and price >= sma20 - band:
+                logger.info("  TREND-BLOCK SELL %s: price %.2f not in confirmed downtrend (SMA20 %.2f)", ticker, price, sma20)
                 sig["signal"] = "HOLD"
         except Exception:
             pass
