@@ -1,0 +1,2 @@
+timestamp,symbol,side,price,filled_amount,fee,status,pnl,balance_after
+2026-07-11T15:48:34.917534+00:00,ETH/USDT,sell,1816.7711600000002,0.3027073591370748,0.54995,filled,,11548.40005
