@@ -1,6 +1,6 @@
 {
-  "cycle": 214,
-  "timestamp": "2026-07-11T12:33:15.552262+00:00",
+  "cycle": 216,
+  "timestamp": "2026-07-11T14:03:29.926233+00:00",
   "portfolio": {
     "balance_usd": 20994.3,
     "equity": 20994.3,
@@ -72,52 +72,53 @@
   "signals": {
     "BTC/USDT": {
       "signal": "SELL",
-      "confidence": 0.8,
+      "confidence": 0.68,
       "buy_score": 0.15,
-      "sell_score": 0.8,
+      "sell_score": 0.68,
       "reasons": [
         "RSI overbought (95.1)",
         "MACD bearish crossover",
-        "BB overbought (0.86)",
         "Stoch overbought (K=100)"
       ],
       "indicators": {
         "rsi": 95.13,
-        "macd_hist": -42.2663,
-        "bb_pct": 0.855,
+        "macd_hist": -42.8624,
+        "bb_pct": 0.8084,
         "stoch_k": 100.0,
-        "adx": 61.8
+        "adx": 63.3
       },
       "symbol": "BTC/USDT",
       "price": 64028.4,
-      "timestamp": "2026-07-11T11:31:57.852517+00:00",
+      "timestamp": "2026-07-11T13:01:46.928587+00:00",
       "trade_blocked": "Already have short position in BTC/USDT \u2014 no stacking"
     },
     "ETH/USDT": {
-      "signal": "HOLD",
-      "confidence": 0.2,
-      "buy_score": 0.0,
-      "sell_score": 0.2,
+      "signal": "SELL",
+      "confidence": 0.5,
+      "buy_score": 0.15,
+      "sell_score": 0.5,
       "reasons": [
-        "No strong confluence"
+        "MACD bearish crossover",
+        "BB overbought (1.01)"
       ],
       "indicators": {
-        "rsi": 56.34,
-        "macd_hist": -1.7425,
-        "bb_pct": 0.513,
-        "stoch_k": 44.1,
-        "adx": 60.5
+        "rsi": 63.89,
+        "macd_hist": -0.9132,
+        "bb_pct": 1.007,
+        "stoch_k": 84.0,
+        "adx": 60.2
       },
       "symbol": "ETH/USDT",
-      "price": 1793.12,
-      "timestamp": "2026-07-11T12:00:06.690116+00:00"
+      "price": 1802.57,
+      "timestamp": "2026-07-11T13:34:43.136324+00:00",
+      "trade_blocked": "Stale data: 1724s old (limit 300s)"
     },
     "stock:AAPL": {
       "symbol": "AAPL",
       "signal": "HOLD",
       "confidence": 0.265,
       "price": 315.33,
-      "timestamp": "2026-07-11T12:33:13.169085+00:00",
+      "timestamp": "2026-07-11T14:03:27.548110+00:00",
       "asset_type": "stock"
     },
     "stock:TSLA": {
@@ -125,7 +126,7 @@
       "signal": "HOLD",
       "confidence": 0.125,
       "price": 407.74,
-      "timestamp": "2026-07-11T12:33:13.907152+00:00",
+      "timestamp": "2026-07-11T14:03:28.403165+00:00",
       "asset_type": "stock"
     },
     "stock:SPY": {
@@ -133,7 +134,7 @@
       "signal": "HOLD",
       "confidence": 0.165,
       "price": 754.9,
-      "timestamp": "2026-07-11T12:33:14.544856+00:00",
+      "timestamp": "2026-07-11T14:03:28.972574+00:00",
       "asset_type": "stock"
     },
     "bet:soccer_epl": {
