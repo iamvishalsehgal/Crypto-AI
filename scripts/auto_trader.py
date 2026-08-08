@@ -79,7 +79,7 @@ DISK_MIN_FREE_GB = 1.0
 # Backtest defaults
 BACKTEST_STARTING_BALANCE = 10_000.0
 BACKTEST_POSITION_SIZE_PCT = 0.05
-BACKTEST_MIN_CONFIDENCE = 0.30
+BACKTEST_MIN_CONFIDENCE = 0.25
 BACKTEST_STOP_LOSS = 0.02   # 2% hard stop per position
 BACKTEST_TAKE_PROFIT = 0.04  # 4% profit target per position
 TREND_BAND_PCT = 0.02       # 2% SMA20 band — only block STRONG counter-trend
@@ -331,16 +331,32 @@ class SignalGenerator:
                 sell_score += 0.15
                 reasons_sell.append("EMAs bearish aligned")
 
-        # 6. ADX trend strength filter — only trade in strong trends
+        # 6. Trend-following overlay: in confirmed uptrend, add pullback-to-EMA
+        #    buy signal. This captures trend continuation after dips without
+        #    waiting for full oversold conditions. ADX > 20 confirms trend
+        #    exists; price near EMA21 = pullback to support.
+        if ok(close, ema_21, adx, rsi):
+            if adx > 20 and close > ema_21:
+                # In uptrend: every pullback near EMA is a potential buy
+                pullback_pct = (close - ema_21) / ema_21 if ema_21 > 0 else 999
+                if 0 <= pullback_pct < 0.02 and rsi < 55:
+                    buy_score += 0.18
+                    reasons_buy.append(f"Trend pullback to EMA21 ({pullback_pct:.1%})")
+                # Strong trend continuation: riding above EMA
+                if adx > 25 and pullback_pct < 0.05:
+                    buy_score += 0.10
+                    reasons_buy.append(f"Trend continuation (ADX {adx:.1f})")
+
+        # 7. ADX trend strength filter
         if ok(adx):
             if adx < 20:
-                # Weak trend, dampen signals
-                buy_score *= 0.5
-                sell_score *= 0.5
+                # Weak trend, mild dampen (mean-reversion works in ranges)
+                buy_score *= 0.75
+                sell_score *= 0.75
 
         # ── Decision ──
         confidence = max(buy_score, sell_score)
-        if buy_score >= 0.45 and buy_score > sell_score:
+        if buy_score >= 0.30 and buy_score > sell_score:
             signal = "BUY"
             reasons = reasons_buy
         elif sell_score >= 0.45 and sell_score > buy_score:
@@ -985,7 +1001,7 @@ class AutoTrader:
             pass
 
         # ── 4. Execute if actionable ──
-        if sig["signal"] in ("BUY", "SELL") and sig["confidence"] >= 0.45:
+        if sig["signal"] in ("BUY", "SELL") and sig["confidence"] >= 0.35:
             balance = self.executor.get_balance()
             usdt = balance.get("USDT", {}).get("total", 0)
             positions = self.executor.get_positions()
@@ -1150,7 +1166,7 @@ class AutoTrader:
             pass
 
         # 4. Execute if actionable
-        if sig["signal"] in ("BUY", "SELL") and sig["confidence"] >= 0.45:
+        if sig["signal"] in ("BUY", "SELL") and sig["confidence"] >= 0.35:
             balance = self.router.get_unified_balance()
             usd = balance.get("total_usd_equivalent", 10_000)
             positions = self.router.get_all_positions()
