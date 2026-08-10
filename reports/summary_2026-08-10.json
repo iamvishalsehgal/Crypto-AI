@@ -1,23 +1,18 @@
 {
   "cycle": 5,
-  "timestamp": "2026-08-10T23:00:11.035580+00:00",
+  "timestamp": "2026-08-10T23:55:44.754430+00:00",
   "portfolio": {
-    "balance_usd": 20998.5,
-    "equity": 20998.5,
-    "return_pct": -0.01,
-    "open_positions": 1,
-    "unrealized_pnl": -0.5,
+    "balance_usd": 21000.0,
+    "equity": 21000.0,
+    "return_pct": 0.0,
+    "open_positions": 0,
+    "unrealized_pnl": 0,
     "lanes": {
       "crypto": {
         "USDT": {
-          "free": 9000.0,
+          "free": 10000.0,
           "used": 0.0,
-          "total": 9000.0
-        },
-        "ETH": {
-          "free": 0.526183054454866,
-          "used": 0.0,
-          "total": 0.526183054454866
+          "total": 10000.0
         }
       },
       "stock": {
@@ -46,21 +41,12 @@
       "peak_equity": 21000.0,
       "last_trade_times": {}
     },
-    "positions": [
-      {
-        "symbol": "ETH/USDT",
-        "side": "long",
-        "asset_type": "crypto",
-        "entry": 1898.578815,
-        "current": 1897.62,
-        "pnl": -0.5
-      }
-    ]
+    "positions": []
   },
   "pnl": {
-    "total_trades": 1,
+    "total_trades": 0,
     "closed_trades": 0,
-    "open_trades": 1,
+    "open_trades": 0,
     "total_pnl": 0,
     "win_rate_pct": 0.0,
     "avg_win": 0,
@@ -71,44 +57,14 @@
   },
   "signals": {
     "BTC/USDT": {
-      "signal": "HOLD",
-      "confidence": 0.2,
-      "buy_score": 0.15,
-      "sell_score": 0.2,
-      "reasons": [
-        "No strong confluence"
-      ],
-      "indicators": {
-        "rsi": 53.53,
-        "macd_hist": -75.5335,
-        "bb_pct": 0.4255,
-        "stoch_k": 0.0,
-        "adx": 31.4
-      },
       "symbol": "BTC/USDT",
-      "price": 65520.4,
-      "timestamp": "2026-08-10T23:00:02.212268+00:00"
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
     },
     "ETH/USDT": {
-      "signal": "BUY",
-      "confidence": 0.36,
-      "buy_score": 0.36,
-      "sell_score": 0.188,
-      "reasons": [
-        "RSI oversold (25.1)",
-        "Stoch oversold (K=0)"
-      ],
-      "indicators": {
-        "rsi": 25.05,
-        "macd_hist": -1.6726,
-        "bb_pct": 0.1627,
-        "stoch_k": 0.0,
-        "adx": 14.9
-      },
       "symbol": "ETH/USDT",
-      "price": 1897.62,
-      "timestamp": "2026-08-10T23:00:03.267485+00:00",
-      "trade_blocked": "Already have long position in ETH/USDT \u2014 no stacking"
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
     }
   }
 }
