@@ -1,0 +1,2 @@
+timestamp,symbol,side,price,filled_amount,fee,status,pnl,balance_after
+2026-08-14T07:57:11.277943+00:00,SPY,buy,777.780029296875,1.2857105638261441,1.0000000000000002,filled,,21000.0
