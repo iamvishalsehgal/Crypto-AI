@@ -1,6 +1,6 @@
 {
-  "last_updated": "2026-09-06T04:38:04.050005+00:00",
-  "cycle": 5,
+  "last_updated": "2026-09-06T07:27:43.634699+00:00",
+  "cycle": 12,
   "mode": "paper",
   "portfolio": {
     "balance_usd": 21000.0,
@@ -64,6 +64,26 @@
     },
     "ETH/USDT": {
       "symbol": "ETH/USDT",
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
+    },
+    "stock:AAPL": {
+      "symbol": "AAPL",
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
+    },
+    "stock:TSLA": {
+      "symbol": "TSLA",
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
+    },
+    "stock:SPY": {
+      "symbol": "SPY",
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
+    },
+    "bet:all": {
+      "sport": "all",
       "signal": "PAUSED",
       "reason": "circuit breaker open"
     }
