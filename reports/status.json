@@ -1,19 +1,29 @@
 {
-  "last_updated": "2026-09-08T14:37:03.749328+00:00",
+  "last_updated": "2026-09-08T18:41:47.708682+00:00",
   "cycle": 5,
   "mode": "paper",
   "portfolio": {
-    "balance_usd": 21000.0,
-    "equity": 21000.0,
-    "return_pct": 0.0,
-    "open_positions": 0,
-    "unrealized_pnl": 0,
+    "balance_usd": 20996.95,
+    "equity": 20996.95,
+    "return_pct": -0.01,
+    "open_positions": 2,
+    "unrealized_pnl": -1.15,
     "lanes": {
       "crypto": {
         "USDT": {
-          "free": 10000.0,
+          "free": 8100.0,
           "used": 0.0,
-          "total": 10000.0
+          "total": 8100.0
+        },
+        "BTC": {
+          "free": 0.012269895090020378,
+          "used": 0.0,
+          "total": 0.012269895090020378
+        },
+        "ETH": {
+          "free": 0.3552807471555298,
+          "used": 0.0,
+          "total": 0.3552807471555298
         }
       },
       "stock": {
@@ -42,12 +52,29 @@
       "peak_equity": 21000.0,
       "last_trade_times": {}
     },
-    "positions": []
+    "positions": [
+      {
+        "symbol": "BTC/USDT",
+        "side": "long",
+        "asset_type": "crypto",
+        "entry": 81418.78905,
+        "current": 81376.8,
+        "pnl": -0.52
+      },
+      {
+        "symbol": "ETH/USDT",
+        "side": "long",
+        "asset_type": "crypto",
+        "entry": 2530.674705,
+        "current": 2528.9,
+        "pnl": -0.63
+      }
+    ]
   },
   "pnl_summary": {
-    "total_trades": 0,
+    "total_trades": 2,
     "closed_trades": 0,
-    "open_trades": 0,
+    "open_trades": 2,
     "total_pnl": 0,
     "win_rate_pct": 0.0,
     "avg_win": 0,
@@ -58,14 +85,46 @@
   },
   "last_signals": {
     "BTC/USDT": {
+      "signal": "BUY",
+      "confidence": 0.35,
+      "buy_score": 0.35,
+      "sell_score": 0.1,
+      "reasons": [
+        "EMAs bullish aligned",
+        "Trend continuation (ADX 35.9)"
+      ],
+      "indicators": {
+        "rsi": 63.04,
+        "macd_hist": 205.5185,
+        "bb_pct": 0.6991,
+        "stoch_k": 79.7,
+        "adx": 35.9
+      },
       "symbol": "BTC/USDT",
-      "signal": "PAUSED",
-      "reason": "circuit breaker open"
+      "price": 81376.8,
+      "timestamp": "2026-09-08T18:41:35.289933+00:00",
+      "trade_blocked": "Already have long position in BTC/USDT \u2014 no stacking"
     },
     "ETH/USDT": {
+      "signal": "BUY",
+      "confidence": 0.38,
+      "buy_score": 0.38,
+      "sell_score": 0.0,
+      "reasons": [
+        "Trend pullback to EMA21 (0.4%)",
+        "Trend continuation (ADX 40.3)"
+      ],
+      "indicators": {
+        "rsi": 52.25,
+        "macd_hist": 4.4586,
+        "bb_pct": 0.6024,
+        "stoch_k": 24.3,
+        "adx": 40.3
+      },
       "symbol": "ETH/USDT",
-      "signal": "PAUSED",
-      "reason": "circuit breaker open"
+      "price": 2528.92,
+      "timestamp": "2026-09-08T18:41:40.434021+00:00",
+      "trade_blocked": "Already have long position in ETH/USDT \u2014 no stacking"
     }
   }
 }
