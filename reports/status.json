@@ -1,5 +1,5 @@
 {
-  "last_updated": "2026-09-21T01:08:00.202726+00:00",
+  "last_updated": "2026-09-21T06:23:01.471322+00:00",
   "cycle": 5,
   "mode": "paper",
   "portfolio": {
@@ -58,45 +58,14 @@
   },
   "last_signals": {
     "BTC/USDT": {
-      "signal": "BUY",
-      "confidence": 0.3,
-      "buy_score": 0.3,
-      "sell_score": 0.08,
-      "reasons": [
-        "MACD bullish crossover",
-        "Trend continuation (ADX 34.4)"
-      ],
-      "indicators": {
-        "rsi": 56.82,
-        "macd_hist": 98.4507,
-        "bb_pct": 0.7277,
-        "stoch_k": 48.0,
-        "adx": 34.4
-      },
       "symbol": "BTC/USDT",
-      "price": 81379.3,
-      "timestamp": "2026-09-21T01:07:52.846389+00:00"
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
     },
     "ETH/USDT": {
-      "signal": "HOLD",
-      "confidence": 0.45,
-      "buy_score": 0.35,
-      "sell_score": 0.45,
-      "reasons": [
-        "RSI overbought (70.4)",
-        "BB overbought (1.00)"
-      ],
-      "indicators": {
-        "rsi": 70.42,
-        "macd_hist": 6.9988,
-        "bb_pct": 0.9988,
-        "stoch_k": 30.7,
-        "adx": 62.9
-      },
       "symbol": "ETH/USDT",
-      "price": 2662.57,
-      "timestamp": "2026-09-21T01:07:53.959140+00:00",
-      "trend_blocked": "SELL blocked: price 2662.57 not in confirmed downtrend (SMA20 2607.53)"
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
     }
   }
 }
