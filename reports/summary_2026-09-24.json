@@ -1,6 +1,6 @@
 {
-  "cycle": 5,
-  "timestamp": "2026-09-24T10:03:36.317344+00:00",
+  "cycle": 3,
+  "timestamp": "2026-09-24T12:00:37.548751+00:00",
   "portfolio": {
     "balance_usd": 21000.0,
     "equity": 21000.0,
@@ -57,14 +57,82 @@
   },
   "signals": {
     "BTC/USDT": {
+      "signal": "HOLD",
+      "confidence": 0.1,
+      "buy_score": 0.1,
+      "sell_score": 0.1,
+      "reasons": [
+        "No strong confluence"
+      ],
+      "indicators": {
+        "rsi": 30.78,
+        "macd_hist": -39.3719,
+        "bb_pct": 0.3079,
+        "stoch_k": 70.2,
+        "adx": 65.8
+      },
       "symbol": "BTC/USDT",
-      "signal": "PAUSED",
-      "reason": "circuit breaker open"
+      "price": 84147.1,
+      "timestamp": "2026-09-24T12:00:28.782018+00:00"
     },
     "ETH/USDT": {
+      "signal": "BUY",
+      "confidence": 0.338,
+      "buy_score": 0.338,
+      "sell_score": 0.188,
+      "reasons": [
+        "BB squeeze low (-0.01)",
+        "Stoch oversold (K=0)"
+      ],
+      "indicators": {
+        "rsi": 33.59,
+        "macd_hist": -1.2819,
+        "bb_pct": -0.0088,
+        "stoch_k": 0.0,
+        "adx": 16.2
+      },
       "symbol": "ETH/USDT",
-      "signal": "PAUSED",
-      "reason": "circuit breaker open"
+      "price": 2649.66,
+      "timestamp": "2026-09-24T12:00:29.558897+00:00"
+    },
+    "stock:AAPL": {
+      "symbol": "AAPL",
+      "signal": "HOLD",
+      "confidence": 0.172,
+      "price": 336.95,
+      "timestamp": "2026-09-24T12:00:35.796858+00:00",
+      "asset_type": "stock"
+    },
+    "stock:TSLA": {
+      "symbol": "TSLA",
+      "signal": "HOLD",
+      "confidence": 0.38,
+      "price": 380.24,
+      "timestamp": "2026-09-24T12:00:36.545832+00:00",
+      "asset_type": "stock"
+    },
+    "stock:SPY": {
+      "symbol": "SPY",
+      "signal": "HOLD",
+      "confidence": 0.23,
+      "price": 767.78,
+      "timestamp": "2026-09-24T12:00:37.052568+00:00",
+      "asset_type": "stock"
+    },
+    "bet:soccer_epl": {
+      "sport": "soccer_epl",
+      "signal": "SKIP",
+      "reason": "no odds data"
+    },
+    "bet:basketball_nba": {
+      "sport": "basketball_nba",
+      "signal": "SKIP",
+      "reason": "no odds data"
+    },
+    "bet:americanfootball_nfl": {
+      "sport": "americanfootball_nfl",
+      "signal": "SKIP",
+      "reason": "no odds data"
     }
   }
 }
