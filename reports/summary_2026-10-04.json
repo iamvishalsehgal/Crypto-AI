@@ -1,12 +1,12 @@
 {
-  "cycle": 3,
-  "timestamp": "2026-10-04T12:37:04.059776+00:00",
+  "cycle": 5,
+  "timestamp": "2026-10-04T13:17:05.656649+00:00",
   "portfolio": {
-    "balance_usd": 20999.0,
-    "equity": 20999.0,
-    "return_pct": -0.0,
-    "open_positions": 1,
-    "unrealized_pnl": 0.0,
+    "balance_usd": 21000.0,
+    "equity": 21000.0,
+    "return_pct": 0.0,
+    "open_positions": 0,
+    "unrealized_pnl": 0,
     "lanes": {
       "crypto": {
         "USDT": {
@@ -17,14 +17,9 @@
       },
       "stock": {
         "USD": {
-          "free": 9000.0,
+          "free": 10000.0,
           "used": 0.0,
-          "total": 9000.0
-        },
-        "TSLA": {
-          "free": 2.6949014488892735,
-          "used": 0.0,
-          "total": 2.6949014488892735
+          "total": 10000.0
         }
       },
       "bet": {
@@ -46,21 +41,12 @@
       "peak_equity": 21000.0,
       "last_trade_times": {}
     },
-    "positions": [
-      {
-        "symbol": "TSLA",
-        "side": "long",
-        "asset_type": "stock",
-        "entry": 370.70001220703125,
-        "current": 370.70001220703125,
-        "pnl": 0.0
-      }
-    ]
+    "positions": []
   },
   "pnl": {
-    "total_trades": 1,
+    "total_trades": 0,
     "closed_trades": 0,
-    "open_trades": 1,
+    "open_trades": 0,
     "total_pnl": 0,
     "win_rate_pct": 0.0,
     "avg_win": 0,
@@ -72,53 +58,13 @@
   "signals": {
     "BTC/USDT": {
       "symbol": "BTC/USDT",
-      "signal": "ERROR",
-      "reason": "data fetch: bybit GET https://api-testnet.bybit.com/v5/market/instruments-info?category=spot 403 Forbidden {\n     error:The Amazon CloudFront distribution is configured to block access from your country.\n}"
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
     },
     "ETH/USDT": {
       "symbol": "ETH/USDT",
-      "signal": "ERROR",
-      "reason": "data fetch: bybit GET https://api-testnet.bybit.com/v5/market/instruments-info?category=spot 403 Forbidden {\n     error:The Amazon CloudFront distribution is configured to block access from your country.\n}"
-    },
-    "stock:AAPL": {
-      "symbol": "AAPL",
-      "signal": "HOLD",
-      "confidence": 0.15,
-      "price": 333.79,
-      "timestamp": "2026-10-04T12:37:02.507321+00:00",
-      "asset_type": "stock"
-    },
-    "stock:TSLA": {
-      "symbol": "TSLA",
-      "signal": "BUY",
-      "confidence": 0.35,
-      "price": 370.7,
-      "timestamp": "2026-10-04T12:37:03.075618+00:00",
-      "asset_type": "stock",
-      "trade_blocked": "Already have long position in TSLA \u2014 no stacking"
-    },
-    "stock:SPY": {
-      "symbol": "SPY",
-      "signal": "HOLD",
-      "confidence": 0.188,
-      "price": 769.67,
-      "timestamp": "2026-10-04T12:37:03.560819+00:00",
-      "asset_type": "stock"
-    },
-    "bet:soccer_epl": {
-      "sport": "soccer_epl",
-      "signal": "SKIP",
-      "reason": "no odds data"
-    },
-    "bet:basketball_nba": {
-      "sport": "basketball_nba",
-      "signal": "SKIP",
-      "reason": "no odds data"
-    },
-    "bet:americanfootball_nfl": {
-      "sport": "americanfootball_nfl",
-      "signal": "SKIP",
-      "reason": "no odds data"
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
     }
   }
 }
