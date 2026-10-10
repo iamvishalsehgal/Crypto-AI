@@ -1,0 +1,2 @@
+timestamp,symbol,side,price,filled_amount,fee,status,pnl,balance_after
+2026-10-10T12:44:00.022532+00:00,TSLA,buy,382.7099914550781,2.6129445855279645,1.0,filled,,21000.0
