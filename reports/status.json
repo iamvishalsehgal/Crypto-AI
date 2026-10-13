@@ -1,6 +1,6 @@
 {
-  "last_updated": "2026-10-13T14:26:26.440912+00:00",
-  "cycle": 3,
+  "last_updated": "2026-10-13T18:18:55.920846+00:00",
+  "cycle": 5,
   "mode": "paper",
   "portfolio": {
     "balance_usd": 21000.0,
@@ -58,34 +58,42 @@
   },
   "last_signals": {
     "BTC/USDT": {
+      "signal": "BUY",
+      "confidence": 0.3,
+      "buy_score": 0.3,
+      "sell_score": 0.0,
+      "reasons": [
+        "MACD bullish crossover"
+      ],
+      "indicators": {
+        "rsi": 30.64,
+        "macd_hist": 36.8625,
+        "bb_pct": 0.3899,
+        "stoch_k": 33.6,
+        "adx": 54.6
+      },
       "symbol": "BTC/USDT",
-      "signal": "ERROR",
-      "reason": "data fetch: bybit GET https://api-testnet.bybit.com/v5/market/instruments-info?category=spot 403 Forbidden {\n     error:The Amazon CloudFront distribution is configured to block access from your country.\n}"
+      "price": 81074.8,
+      "timestamp": "2026-10-13T18:18:48.903979+00:00"
     },
     "ETH/USDT": {
+      "signal": "HOLD",
+      "confidence": 0.2,
+      "buy_score": 0.2,
+      "sell_score": 0.0,
+      "reasons": [
+        "No strong confluence"
+      ],
+      "indicators": {
+        "rsi": 47.35,
+        "macd_hist": 1.1358,
+        "bb_pct": 0.5112,
+        "stoch_k": 25.1,
+        "adx": 32.6
+      },
       "symbol": "ETH/USDT",
-      "signal": "PAUSED",
-      "reason": "circuit breaker open"
-    },
-    "stock:AAPL": {
-      "symbol": "AAPL",
-      "signal": "PAUSED",
-      "reason": "circuit breaker open"
-    },
-    "stock:TSLA": {
-      "symbol": "TSLA",
-      "signal": "PAUSED",
-      "reason": "circuit breaker open"
-    },
-    "stock:SPY": {
-      "symbol": "SPY",
-      "signal": "PAUSED",
-      "reason": "circuit breaker open"
-    },
-    "bet:all": {
-      "sport": "all",
-      "signal": "PAUSED",
-      "reason": "circuit breaker open"
+      "price": 2507.41,
+      "timestamp": "2026-10-13T18:18:49.241208+00:00"
     }
   }
 }
