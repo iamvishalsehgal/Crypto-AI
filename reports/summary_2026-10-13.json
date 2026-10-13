@@ -1,6 +1,6 @@
 {
   "cycle": 5,
-  "timestamp": "2026-10-13T18:18:55.921357+00:00",
+  "timestamp": "2026-10-13T23:23:00.328893+00:00",
   "portfolio": {
     "balance_usd": 21000.0,
     "equity": 21000.0,
@@ -57,42 +57,14 @@
   },
   "signals": {
     "BTC/USDT": {
-      "signal": "BUY",
-      "confidence": 0.3,
-      "buy_score": 0.3,
-      "sell_score": 0.0,
-      "reasons": [
-        "MACD bullish crossover"
-      ],
-      "indicators": {
-        "rsi": 30.64,
-        "macd_hist": 36.8625,
-        "bb_pct": 0.3899,
-        "stoch_k": 33.6,
-        "adx": 54.6
-      },
       "symbol": "BTC/USDT",
-      "price": 81074.8,
-      "timestamp": "2026-10-13T18:18:48.903979+00:00"
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
     },
     "ETH/USDT": {
-      "signal": "HOLD",
-      "confidence": 0.2,
-      "buy_score": 0.2,
-      "sell_score": 0.0,
-      "reasons": [
-        "No strong confluence"
-      ],
-      "indicators": {
-        "rsi": 47.35,
-        "macd_hist": 1.1358,
-        "bb_pct": 0.5112,
-        "stoch_k": 25.1,
-        "adx": 32.6
-      },
       "symbol": "ETH/USDT",
-      "price": 2507.41,
-      "timestamp": "2026-10-13T18:18:49.241208+00:00"
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
     }
   }
 }
