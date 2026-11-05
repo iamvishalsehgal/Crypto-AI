@@ -1,12 +1,12 @@
 {
-  "cycle": 5,
-  "timestamp": "2026-11-05T06:43:12.409663+00:00",
+  "cycle": 3,
+  "timestamp": "2026-11-05T14:53:01.398256+00:00",
   "portfolio": {
-    "balance_usd": 21000.0,
-    "equity": 21000.0,
-    "return_pct": 0.0,
-    "open_positions": 0,
-    "unrealized_pnl": 0,
+    "balance_usd": 20998.29,
+    "equity": 20998.29,
+    "return_pct": -0.01,
+    "open_positions": 1,
+    "unrealized_pnl": -0.71,
     "lanes": {
       "crypto": {
         "USDT": {
@@ -17,9 +17,14 @@
       },
       "stock": {
         "USD": {
-          "free": 10000.0,
+          "free": 9000.0,
           "used": 0.0,
-          "total": 10000.0
+          "total": 9000.0
+        },
+        "AAPL": {
+          "free": 2.8319536578529383,
+          "used": 0.0,
+          "total": 2.8319536578529383
         }
       },
       "bet": {
@@ -41,12 +46,21 @@
       "peak_equity": 21000.0,
       "last_trade_times": {}
     },
-    "positions": []
+    "positions": [
+      {
+        "symbol": "AAPL",
+        "side": "long",
+        "asset_type": "stock",
+        "entry": 352.760009765625,
+        "current": 352.510009765625,
+        "pnl": -0.71
+      }
+    ]
   },
   "pnl": {
-    "total_trades": 0,
+    "total_trades": 1,
     "closed_trades": 0,
-    "open_trades": 0,
+    "open_trades": 1,
     "total_pnl": 0,
     "win_rate_pct": 0.0,
     "avg_win": 0,
@@ -58,13 +72,49 @@
   "signals": {
     "BTC/USDT": {
       "symbol": "BTC/USDT",
-      "signal": "PAUSED",
-      "reason": "circuit breaker open"
+      "signal": "ERROR",
+      "reason": "data fetch: bybit GET https://api-testnet.bybit.com/v5/market/instruments-info?category=spot 403 Forbidden {\n     error:The Amazon CloudFront distribution is configured to block access from your country.\n}"
     },
     "ETH/USDT": {
       "symbol": "ETH/USDT",
-      "signal": "PAUSED",
-      "reason": "circuit breaker open"
+      "signal": "ERROR",
+      "reason": "data fetch: bybit GET https://api-testnet.bybit.com/v5/market/instruments-info?category=spot 403 Forbidden {\n     error:The Amazon CloudFront distribution is configured to block access from your country.\n}"
+    },
+    "stock:AAPL": {
+      "symbol": "AAPL",
+      "signal": "SKIP",
+      "reason": "insufficient data (0 rows)"
+    },
+    "stock:TSLA": {
+      "symbol": "TSLA",
+      "signal": "HOLD",
+      "confidence": 0.45,
+      "price": 347.84,
+      "timestamp": "2026-11-05T14:52:59.160380+00:00",
+      "asset_type": "stock"
+    },
+    "stock:SPY": {
+      "symbol": "SPY",
+      "signal": "HOLD",
+      "confidence": 0.1,
+      "price": 755.37,
+      "timestamp": "2026-11-05T14:53:00.197902+00:00",
+      "asset_type": "stock"
+    },
+    "bet:soccer_epl": {
+      "sport": "soccer_epl",
+      "signal": "SKIP",
+      "reason": "no odds data"
+    },
+    "bet:basketball_nba": {
+      "sport": "basketball_nba",
+      "signal": "SKIP",
+      "reason": "no odds data"
+    },
+    "bet:americanfootball_nfl": {
+      "sport": "americanfootball_nfl",
+      "signal": "SKIP",
+      "reason": "no odds data"
     }
   }
 }
