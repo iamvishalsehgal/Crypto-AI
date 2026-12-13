@@ -1,6 +1,6 @@
 {
-  "last_updated": "2026-12-13T16:49:00.249113+00:00",
-  "cycle": 12,
+  "last_updated": "2026-12-13T21:59:56.231308+00:00",
+  "cycle": 3,
   "mode": "paper",
   "portfolio": {
     "balance_usd": 20999.0,
@@ -73,33 +73,53 @@
   "last_signals": {
     "BTC/USDT": {
       "symbol": "BTC/USDT",
-      "signal": "PAUSED",
-      "reason": "circuit breaker open"
+      "signal": "ERROR",
+      "reason": "data fetch: bybit GET https://api-testnet.bybit.com/v5/market/instruments-info?category=spot 403 Forbidden {\n     error:The Amazon CloudFront distribution is configured to block access from your country.\n}"
     },
     "ETH/USDT": {
       "symbol": "ETH/USDT",
-      "signal": "PAUSED",
-      "reason": "circuit breaker open"
+      "signal": "ERROR",
+      "reason": "data fetch: bybit GET https://api-testnet.bybit.com/v5/market/instruments-info?category=spot 403 Forbidden {\n     error:The Amazon CloudFront distribution is configured to block access from your country.\n}"
     },
     "stock:AAPL": {
       "symbol": "AAPL",
-      "signal": "PAUSED",
-      "reason": "circuit breaker open"
+      "signal": "BUY",
+      "confidence": 0.33,
+      "price": 338.45,
+      "timestamp": "2026-12-13T21:59:54.690590+00:00",
+      "asset_type": "stock"
     },
     "stock:TSLA": {
       "symbol": "TSLA",
-      "signal": "PAUSED",
-      "reason": "circuit breaker open"
+      "signal": "BUY",
+      "confidence": 0.3,
+      "price": 349.17,
+      "timestamp": "2026-12-13T21:59:55.287112+00:00",
+      "asset_type": "stock"
     },
     "stock:SPY": {
       "symbol": "SPY",
-      "signal": "PAUSED",
-      "reason": "circuit breaker open"
+      "signal": "BUY",
+      "confidence": 0.53,
+      "price": 705.37,
+      "timestamp": "2026-12-13T21:59:55.755416+00:00",
+      "asset_type": "stock",
+      "trade_blocked": "Already have long position in SPY \u2014 no stacking"
     },
-    "bet:all": {
-      "sport": "all",
-      "signal": "PAUSED",
-      "reason": "circuit breaker open"
+    "bet:soccer_epl": {
+      "sport": "soccer_epl",
+      "signal": "SKIP",
+      "reason": "no odds data"
+    },
+    "bet:basketball_nba": {
+      "sport": "basketball_nba",
+      "signal": "SKIP",
+      "reason": "no odds data"
+    },
+    "bet:americanfootball_nfl": {
+      "sport": "americanfootball_nfl",
+      "signal": "SKIP",
+      "reason": "no odds data"
     }
   }
 }
