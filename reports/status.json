@@ -1,31 +1,31 @@
 {
-  "last_updated": "2026-12-22T14:23:42.130895+00:00",
-  "cycle": 3,
+  "last_updated": "2026-12-22T19:19:59.593046+00:00",
+  "cycle": 5,
   "mode": "paper",
   "portfolio": {
-    "balance_usd": 20999.0,
-    "equity": 20999.0,
-    "return_pct": -0.0,
+    "balance_usd": 20998.81,
+    "equity": 20998.81,
+    "return_pct": -0.01,
     "open_positions": 1,
-    "unrealized_pnl": 0.0,
+    "unrealized_pnl": -0.19,
     "lanes": {
       "crypto": {
         "USDT": {
-          "free": 10000.0,
-          "used": 0.0,
-          "total": 10000.0
-        }
-      },
-      "stock": {
-        "USD": {
           "free": 9000.0,
           "used": 0.0,
           "total": 9000.0
         },
-        "AAPL": {
-          "free": 2.9218215006872277,
+        "ETH": {
+          "free": 0.6792799363410666,
           "used": 0.0,
-          "total": 2.9218215006872277
+          "total": 0.6792799363410666
+        }
+      },
+      "stock": {
+        "USD": {
+          "free": 10000.0,
+          "used": 0.0,
+          "total": 10000.0
         }
       },
       "bet": {
@@ -49,12 +49,12 @@
     },
     "positions": [
       {
-        "symbol": "AAPL",
+        "symbol": "ETH/USDT",
         "side": "long",
-        "asset_type": "stock",
-        "entry": 341.9100036621094,
-        "current": 341.9100036621094,
-        "pnl": 0.0
+        "asset_type": "crypto",
+        "entry": 1470.67497,
+        "current": 1470.39,
+        "pnl": -0.19
       }
     ]
   },
@@ -72,54 +72,45 @@
   },
   "last_signals": {
     "BTC/USDT": {
+      "signal": "HOLD",
+      "confidence": 0.2,
+      "buy_score": 0.2,
+      "sell_score": 0.0,
+      "reasons": [
+        "No strong confluence"
+      ],
+      "indicators": {
+        "rsi": 57.3,
+        "macd_hist": 50.8373,
+        "bb_pct": 0.6018,
+        "stoch_k": 0.0,
+        "adx": 53.1
+      },
       "symbol": "BTC/USDT",
-      "signal": "ERROR",
-      "reason": "data fetch: bybit GET https://api-testnet.bybit.com/v5/market/instruments-info?category=spot 403 Forbidden {\n     error:The Amazon CloudFront distribution is configured to block access from your country.\n}"
+      "price": 45388.6,
+      "timestamp": "2026-12-22T19:19:50.690844+00:00"
     },
     "ETH/USDT": {
-      "symbol": "ETH/USDT",
-      "signal": "ERROR",
-      "reason": "data fetch: bybit GET https://api-testnet.bybit.com/v5/market/instruments-info?category=spot 403 Forbidden {\n     error:The Amazon CloudFront distribution is configured to block access from your country.\n}"
-    },
-    "stock:AAPL": {
-      "symbol": "AAPL",
       "signal": "BUY",
-      "confidence": 0.35,
-      "price": 341.91,
-      "timestamp": "2026-12-22T14:23:40.705397+00:00",
-      "asset_type": "stock",
-      "trade_blocked": "Already have long position in AAPL \u2014 no stacking"
-    },
-    "stock:TSLA": {
-      "symbol": "TSLA",
-      "signal": "HOLD",
-      "confidence": 0.3,
-      "price": 391.4,
-      "timestamp": "2026-12-22T14:23:41.234371+00:00",
-      "asset_type": "stock"
-    },
-    "stock:SPY": {
-      "symbol": "SPY",
-      "signal": "HOLD",
-      "confidence": 0.48,
-      "price": 731.54,
-      "timestamp": "2026-12-22T14:23:41.629612+00:00",
-      "asset_type": "stock"
-    },
-    "bet:soccer_epl": {
-      "sport": "soccer_epl",
-      "signal": "SKIP",
-      "reason": "no odds data"
-    },
-    "bet:basketball_nba": {
-      "sport": "basketball_nba",
-      "signal": "SKIP",
-      "reason": "no odds data"
-    },
-    "bet:americanfootball_nfl": {
-      "sport": "americanfootball_nfl",
-      "signal": "SKIP",
-      "reason": "no odds data"
+      "confidence": 0.53,
+      "buy_score": 0.53,
+      "sell_score": 0.0,
+      "reasons": [
+        "MACD bullish crossover",
+        "Stoch oversold (K=12)",
+        "Trend pullback to EMA21 (0.0%)"
+      ],
+      "indicators": {
+        "rsi": 49.03,
+        "macd_hist": 0.9155,
+        "bb_pct": 0.4522,
+        "stoch_k": 12.4,
+        "adx": 24.4
+      },
+      "symbol": "ETH/USDT",
+      "price": 1470.39,
+      "timestamp": "2026-12-22T19:19:51.992967+00:00",
+      "trade_blocked": "Already have long position in ETH/USDT \u2014 no stacking"
     }
   }
 }
