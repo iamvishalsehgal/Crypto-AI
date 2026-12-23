@@ -1,24 +1,19 @@
 {
-  "last_updated": "2026-12-22T19:19:59.593046+00:00",
+  "last_updated": "2026-12-23T00:32:24.850463+00:00",
   "cycle": 5,
   "mode": "paper",
   "portfolio": {
-    "balance_usd": 20998.81,
-    "equity": 20998.81,
-    "return_pct": -0.01,
-    "open_positions": 1,
-    "unrealized_pnl": -0.19,
+    "balance_usd": 21000.0,
+    "equity": 21000.0,
+    "return_pct": 0.0,
+    "open_positions": 0,
+    "unrealized_pnl": 0,
     "lanes": {
       "crypto": {
         "USDT": {
-          "free": 9000.0,
+          "free": 10000.0,
           "used": 0.0,
-          "total": 9000.0
-        },
-        "ETH": {
-          "free": 0.6792799363410666,
-          "used": 0.0,
-          "total": 0.6792799363410666
+          "total": 10000.0
         }
       },
       "stock": {
@@ -47,21 +42,12 @@
       "peak_equity": 21000.0,
       "last_trade_times": {}
     },
-    "positions": [
-      {
-        "symbol": "ETH/USDT",
-        "side": "long",
-        "asset_type": "crypto",
-        "entry": 1470.67497,
-        "current": 1470.39,
-        "pnl": -0.19
-      }
-    ]
+    "positions": []
   },
   "pnl_summary": {
-    "total_trades": 1,
+    "total_trades": 0,
     "closed_trades": 0,
-    "open_trades": 1,
+    "open_trades": 0,
     "total_pnl": 0,
     "win_rate_pct": 0.0,
     "avg_win": 0,
@@ -72,45 +58,14 @@
   },
   "last_signals": {
     "BTC/USDT": {
-      "signal": "HOLD",
-      "confidence": 0.2,
-      "buy_score": 0.2,
-      "sell_score": 0.0,
-      "reasons": [
-        "No strong confluence"
-      ],
-      "indicators": {
-        "rsi": 57.3,
-        "macd_hist": 50.8373,
-        "bb_pct": 0.6018,
-        "stoch_k": 0.0,
-        "adx": 53.1
-      },
       "symbol": "BTC/USDT",
-      "price": 45388.6,
-      "timestamp": "2026-12-22T19:19:50.690844+00:00"
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
     },
     "ETH/USDT": {
-      "signal": "BUY",
-      "confidence": 0.53,
-      "buy_score": 0.53,
-      "sell_score": 0.0,
-      "reasons": [
-        "MACD bullish crossover",
-        "Stoch oversold (K=12)",
-        "Trend pullback to EMA21 (0.0%)"
-      ],
-      "indicators": {
-        "rsi": 49.03,
-        "macd_hist": 0.9155,
-        "bb_pct": 0.4522,
-        "stoch_k": 12.4,
-        "adx": 24.4
-      },
       "symbol": "ETH/USDT",
-      "price": 1470.39,
-      "timestamp": "2026-12-22T19:19:51.992967+00:00",
-      "trade_blocked": "Already have long position in ETH/USDT \u2014 no stacking"
+      "signal": "PAUSED",
+      "reason": "circuit breaker open"
     }
   }
 }
